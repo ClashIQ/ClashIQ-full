@@ -1,0 +1,178 @@
+[
+  {
+    "exam_code": "SSC_CGL",
+    "subject": "General Intelligence & Reasoning",
+    "topic": "Number Analogy",
+    "section": "Tier 1 - General Intelligence & Reasoning",
+    "source_year": "2023 (Shift not specified)",
+    "question_type": "MCQ_SINGLE",
+    "difficulty": "EASY",
+    "question_text": "Select the number that can replace the question mark (?) in the following analogy: 7 : 50 :: 9 : ?",
+    "marks": 2.00,
+    "negative_marks": 0.50,
+    "options": [
+      {
+        "label": "A",
+        "text": "72",
+        "is_correct": false
+      },
+      {
+        "label": "B",
+        "text": "80",
+        "is_correct": false
+      },
+      {
+        "label": "C",
+        "text": "82",
+        "is_correct": true
+      },
+      {
+        "label": "D",
+        "text": "90",
+        "is_correct": false
+      }
+    ],
+    "explanation": "The relationship is n² + 1. For the first pair, 7² + 1 = 49 + 1 = 50. Applying the same rule to 9 gives 9² + 1 = 81 + 1 = 82. Therefore, option C is correct."
+  },
+  {
+    "exam_code": "SSC_CGL",
+    "subject": "General Intelligence & Reasoning",
+    "topic": "Number Series",
+    "section": "Tier 1 - General Intelligence & Reasoning",
+    "source_year": "2023 (Shift not specified)",
+    "question_type": "MCQ_SINGLE",
+    "difficulty": "EASY",
+    "question_text": "What will come in place of the question mark (?) in the series? 3, 8, 18, 38, 78, ?",
+    "marks": 2.00,
+    "negative_marks": 0.50,
+    "options": [
+      {
+        "label": "A",
+        "text": "156",
+        "is_correct": false
+      },
+      {
+        "label": "B",
+        "text": "158",
+        "is_correct": true
+      },
+      {
+        "label": "C",
+        "text": "160",
+        "is_correct": false
+      },
+      {
+        "label": "D",
+        "text": "154",
+        "is_correct": false
+      }
+    ],
+    "explanation": "Each term is obtained by multiplying the previous term by 2 and adding 2. 3 × 2 + 2 = 8; 8 × 2 + 2 = 18; 18 × 2 + 2 = 38; 38 × 2 + 2 = 78. Therefore, the next term is 78 × 2 + 2 = 158. Option B is correct."
+  },
+  {
+    "exam_code": "SSC_CGL",
+    "subject": "General Intelligence & Reasoning",
+    "topic": "Coding-Decoding",
+    "section": "Tier 1 - General Intelligence & Reasoning",
+    "source_year": "2023 (Shift not specified)",
+    "question_type": "MCQ_SINGLE",
+    "difficulty": "EASY",
+    "question_text": "In a certain code language, MANGO is written as NBOHP. How will GRAPE be written in that language?",
+    "marks": 2.00,
+    "negative_marks": 0.50,
+    "options": [
+      {
+        "label": "A",
+        "text": "HSBQF",
+        "is_correct": true
+      },
+      {
+        "label": "B",
+        "text": "HTBQF",
+        "is_correct": false
+      },
+      {
+        "label": "C",
+        "text": "FSBQF",
+        "is_correct": false
+      },
+      {
+        "label": "D",
+        "text": "HSCQF",
+        "is_correct": false
+      }
+    ],
+    "explanation": "Each letter in the original word is replaced by the next letter in the English alphabet. M becomes N, A becomes B, N becomes O, G becomes H, and O becomes P. Applying the same rule to GRAPE: G becomes H, R becomes S, A becomes B, P becomes Q, and E becomes F. Therefore, GRAPE is coded as HSBQF. Option A is correct."
+  },
+  {
+    "exam_code": "SSC_CGL",
+    "subject": "Quantitative Aptitude",
+    "topic": "Ratio and Proportion",
+    "section": "Tier 1 - Quantitative Aptitude",
+    "source_year": "2023 (Shift not specified)",
+    "question_type": "MCQ_SINGLE",
+    "difficulty": "MEDIUM",
+    "question_text": "If A : B = 3 : 5 and B : C = 4 : 7, then A : C is:",
+    "marks": 2.00,
+    "negative_marks": 0.50,
+    "options": [
+      {
+        "label": "A",
+        "text": "12 : 35",
+        "is_correct": true
+      },
+      {
+        "label": "B",
+        "text": "3 : 7",
+        "is_correct": false
+      },
+      {
+        "label": "C",
+        "text": "15 : 28",
+        "is_correct": false
+      },
+      {
+        "label": "D",
+        "text": "21 : 20",
+        "is_correct": false
+      }
+    ],
+    "explanation": "Given A : B = 3 : 5 and B : C = 4 : 7. Make the value of B equal in both ratios. The LCM of 5 and 4 is 20. Multiply the first ratio by 4 to get A : B = 12 : 20. Multiply the second ratio by 5 to get B : C = 20 : 35. Therefore, A : C = 12 : 35. Option A is correct."
+  },
+  {
+    "exam_code": "SSC_CGL",
+    "subject": "Quantitative Aptitude",
+    "topic": "Time, Speed and Distance",
+    "section": "Tier 1 - Quantitative Aptitude",
+    "source_year": "2023 (Shift not specified)",
+    "question_type": "MCQ_SINGLE",
+    "difficulty": "MEDIUM",
+    "question_text": "A train 240 m long passes a pole in 12 seconds. How long will it take to pass a platform 360 m long at the same speed?",
+    "marks": 2.00,
+    "negative_marks": 0.50,
+    "options": [
+      {
+        "label": "A",
+        "text": "18 seconds",
+        "is_correct": false
+      },
+      {
+        "label": "B",
+        "text": "24 seconds",
+        "is_correct": false
+      },
+      {
+        "label": "C",
+        "text": "30 seconds",
+        "is_correct": true
+      },
+      {
+        "label": "D",
+        "text": "36 seconds",
+        "is_correct": false
+      }
+    ],
+    "explanation": "When a train passes a pole, it covers a distance equal to its own length. Speed = Distance / Time = 240 / 12 = 20 m/s. To pass the platform completely, the train must cover the sum of its own length and the platform length: 240 + 360 = 600 m. Time = Distance / Speed = 600 / 20 = 30 seconds. Option C is correct."
+  }
+]
+
