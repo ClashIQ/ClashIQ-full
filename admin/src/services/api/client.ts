@@ -25,9 +25,17 @@ export const AdminTokenStorage = {
       return null;
     }
   },
+  getRefreshToken(): string | null {
+    try {
+      return localStorage.getItem(ADMIN_REFRESH_KEY) || sessionStorage.getItem(ADMIN_REFRESH_KEY);
+    } catch {
+      return null;
+    }
+  },
   setTokens(accessToken: string, refreshToken: string) {
     try {
       sessionStorage.setItem(ADMIN_TOKEN_KEY, accessToken);
+      localStorage.setItem(ADMIN_REFRESH_KEY, refreshToken);
       sessionStorage.setItem(ADMIN_REFRESH_KEY, refreshToken);
     } catch {
       // Ignored
@@ -37,11 +45,63 @@ export const AdminTokenStorage = {
     try {
       sessionStorage.removeItem(ADMIN_TOKEN_KEY);
       sessionStorage.removeItem(ADMIN_REFRESH_KEY);
+      localStorage.removeItem(ADMIN_REFRESH_KEY);
     } catch {
       // Ignored
     }
   },
 };
+
+// In-flight refresh promise mutex to prevent concurrent refresh storms
+let refreshPromise: Promise<string | null> | null = null;
+
+async function refreshAdminToken(): Promise<string | null> {
+  if (refreshPromise) {
+    return refreshPromise;
+  }
+
+  refreshPromise = (async () => {
+    try {
+      const refreshToken = AdminTokenStorage.getRefreshToken();
+      if (!refreshToken) {
+        AdminTokenStorage.clear();
+        return null;
+      }
+
+      const res = await fetch(`${API_CONFIG.BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+
+      if (!res.ok) {
+        AdminTokenStorage.clear();
+        return null;
+      }
+
+      const raw = await res.json();
+      const data = (raw && typeof raw === 'object' && 'data' in raw) ? raw.data : raw;
+      const tokens = data?.tokens || {};
+      const newAccess = tokens.access_token || data?.access_token || data?.accessToken;
+      const newRefresh = tokens.refresh_token || data?.refresh_token || data?.refreshToken || refreshToken;
+
+      if (newAccess) {
+        AdminTokenStorage.setTokens(newAccess, newRefresh);
+        return newAccess;
+      }
+
+      AdminTokenStorage.clear();
+      return null;
+    } catch {
+      AdminTokenStorage.clear();
+      return null;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
+}
 
 interface RequestOptions extends RequestInit {
   requiresAuth?: boolean;
@@ -85,13 +145,27 @@ export async function adminApiClient<T>(
   const timeoutId = setTimeout(() => controller.abort(), API_CONFIG.TIMEOUT_MS);
 
   try {
-    const res = await fetch(url, {
+    let res = await fetch(url, {
       ...fetchOptions,
       headers,
       signal: controller.signal,
     });
 
     clearTimeout(timeoutId);
+
+    // 401 Unauthorized -> Attempt token rotation via /auth/refresh (PRD 5.2)
+    if (res.status === 401 && requiresAuth) {
+      const newAccess = await refreshAdminToken();
+      if (newAccess) {
+        headers.set('Authorization', `Bearer ${newAccess}`);
+        res = await fetch(url, {
+          ...fetchOptions,
+          headers,
+        });
+      } else {
+        throw new ApiError('Admin session expired. Please log in again.', 401, 'UNAUTHORIZED');
+      }
+    }
 
     let responseData: any = null;
     const contentType = res.headers.get('content-type');
@@ -140,4 +214,3 @@ export async function adminApiClient<T>(
     throw new ApiError(error?.message || 'Unable to connect to Admin backend.', 0, 'NETWORK_ERROR');
   }
 }
-

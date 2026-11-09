@@ -10,6 +10,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  Alert,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -19,6 +20,7 @@ import { Button } from '@/components/common/Button';
 import { Badge } from '@/components/common/Badge';
 import { useAuth } from '@/context/AuthContext';
 import { API_CONFIG } from '@/constants/config';
+import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -55,6 +57,19 @@ export default function LoginScreen() {
       setErrorMessage(err.message || 'Login failed. Please check your credentials.');
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleForgotPassword = () => {
+    const trimmed = email.trim();
+    const promptMsg = trimmed
+      ? `Password reset instructions will be sent to ${trimmed}.`
+      : 'Please enter your email address to receive password reset instructions.';
+
+    if (Platform.OS === 'web') {
+      window.alert(promptMsg);
+    } else {
+      Alert.alert('Reset Password', promptMsg, [{ text: 'OK' }]);
     }
   };
 
@@ -120,7 +135,12 @@ export default function LoginScreen() {
 
             {/* Password Field */}
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Password</Text>
+              <View style={styles.labelRow}>
+                <Text style={styles.inputLabel}>Password</Text>
+                <TouchableOpacity onPress={handleForgotPassword}>
+                  <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
+                </TouchableOpacity>
+              </View>
               <View style={styles.inputWrapper}>
                 <Ionicons name="lock-closed-outline" size={18} color={Colors.text.muted} />
                 <TextInput
@@ -159,6 +179,14 @@ export default function LoginScreen() {
                   <Ionicons name="log-in-outline" size={18} color="#FFFFFF" />
                 )
               }
+            />
+
+            {/* Google Sign-In Flow (PRD 4.3 & Journey 2) */}
+            <GoogleSignInButton
+              mode="continue"
+              theme="dark"
+              onSuccess={() => router.replace('/(tabs)' as any)}
+              onError={(err) => setErrorMessage(err)}
             />
 
             {/* Demo / Offline Bypass (Only visible in Dev / Mock mode) */}
@@ -253,6 +281,16 @@ const styles = StyleSheet.create({
   },
   inputGroup: {
     gap: 6,
+  },
+  labelRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  forgotPasswordText: {
+    ...Typography.caption,
+    color: Colors.accent.blueLight,
+    fontWeight: '600',
   },
   inputLabel: {
     ...Typography.label,

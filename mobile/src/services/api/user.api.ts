@@ -18,6 +18,8 @@ function normalizeUserProfile(rawUser: any): UserProfile {
       activeExamId: null,
       isActive: true,
       avatarUrl: null,
+      isEmailVerified: false,
+      is_email_verified: false,
       createdAt: new Date().toISOString(),
     };
   }
@@ -30,6 +32,10 @@ function normalizeUserProfile(rawUser: any): UserProfile {
     activeExam?.name ?? rawUser.active_exam_name ?? rawUser.activeExamName;
   const rating =
     activeExam?.user_rating ?? rawUser.rating ?? rawUser.user_rating ?? 1200;
+
+  const isVerified = Boolean(
+    rawUser.is_email_verified ?? rawUser.isEmailVerified ?? rawUser.email_verified ?? false
+  );
 
   return {
     id: rawUser.id || rawUser.ID || '',
@@ -45,6 +51,8 @@ function normalizeUserProfile(rawUser: any): UserProfile {
     avatarUrl: rawUser.avatar_url ?? rawUser.avatarUrl ?? null,
     language: rawUser.preferred_language ?? rawUser.preferredLanguage ?? rawUser.language ?? 'en',
     preferred_language: rawUser.preferred_language ?? rawUser.preferredLanguage ?? rawUser.language ?? 'en',
+    isEmailVerified: isVerified,
+    is_email_verified: isVerified,
     createdAt: rawUser.created_at ?? rawUser.createdAt ?? new Date().toISOString(),
   };
 }

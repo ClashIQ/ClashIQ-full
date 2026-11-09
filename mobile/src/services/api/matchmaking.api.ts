@@ -17,11 +17,21 @@ export const matchmakingApi = {
     });
 
     const envelope = (res && typeof res === 'object' && 'data' in res) ? res.data : res;
+    const ticketId = envelope?.ticket_id || envelope?.ticketId || '';
+    const battleId = envelope?.battle_id || envelope?.battleId;
+
     return {
-      ticketId: envelope?.ticket_id || envelope?.ticketId || '',
-      status: envelope?.status || 'queued',
-      battleId: envelope?.battle_id || envelope?.battleId,
+      ticket_id: ticketId,
+      ticketId,
+      exam_id: envelope?.exam_id || envelope?.examId,
+      game_mode: envelope?.game_mode || gameMode,
+      current_rating: envelope?.current_rating ?? 1200,
+      status: envelope?.status || 'QUEUED',
+      estimated_wait_seconds: envelope?.estimated_wait_seconds ?? 4,
+      battle_id: battleId,
+      battleId,
       wsUrl: envelope?.ws_url || envelope?.wsUrl,
+      ws_url: envelope?.ws_url || envelope?.wsUrl,
     };
   },
 
@@ -39,12 +49,17 @@ export const matchmakingApi = {
     });
 
     const envelope = (res && typeof res === 'object' && 'data' in res) ? res.data : res;
+    const battleId = envelope?.battle_id || envelope?.battleId;
+    const opponentId = envelope?.opponent_id || envelope?.opponentId;
+
     return {
-      status: envelope?.status || 'queued',
-      battleId: envelope?.battle_id || envelope?.battleId,
+      status: envelope?.status || 'QUEUED',
+      battle_id: battleId,
+      battleId,
+      opponent_id: opponentId,
+      opponentId,
       wsUrl: envelope?.ws_url || envelope?.wsUrl,
+      ws_url: envelope?.ws_url || envelope?.wsUrl,
     };
   },
 };
-
-

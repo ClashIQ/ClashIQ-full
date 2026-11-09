@@ -22,7 +22,7 @@ import type { UserAnalyticsDto, BattleHistoryItemDto } from '@/types/api';
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const { user, logout } = useAuth();
+  const { user, logout, isEmailVerified, openVerificationModal } = useAuth();
 
   const [stats, setStats] = useState<UserAnalyticsDto>({
     totalBattles: mockStudentStats.totalBattles,
@@ -104,7 +104,23 @@ export default function ProfileScreen() {
           </View>
           <View style={styles.profileDetails}>
             <Text style={styles.userName}>{displayName}</Text>
-            <Text style={styles.userEmail}>{displayEmail}</Text>
+            <View style={styles.emailRow}>
+              <Text style={styles.userEmail}>{displayEmail}</Text>
+              {isEmailVerified ? (
+                <View style={styles.verifiedPill}>
+                  <Ionicons name="checkmark-circle" size={13} color={Colors.status.success} />
+                  <Text style={styles.verifiedPillText}>Verified</Text>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  onPress={() => openVerificationModal(user?.email || displayEmail)}
+                  style={styles.unverifiedPill}
+                >
+                  <Ionicons name="alert-circle" size={13} color={Colors.status.warning} />
+                  <Text style={styles.unverifiedPillText}>Verify Now</Text>
+                </TouchableOpacity>
+              )}
+            </View>
             <View style={styles.badgeRow}>
               <Badge label={`LEVEL ${displayLevel}`} variant="purple" />
               <Badge label={mockStudentStats.tier} variant="warning" />
@@ -329,9 +345,47 @@ const styles = StyleSheet.create({
     fontSize: Typography.h3.fontSize,
     fontWeight: '700',
   },
+  emailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
   userEmail: {
     color: Colors.text.secondary,
     fontSize: Typography.caption.fontSize,
+  },
+  verifiedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: Radius.sm,
+  },
+  verifiedPillText: {
+    ...Typography.caption,
+    fontSize: 10,
+    color: Colors.status.success,
+    fontWeight: '700',
+  },
+  unverifiedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: 'rgba(245, 158, 11, 0.2)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: Radius.sm,
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.4)',
+  },
+  unverifiedPillText: {
+    ...Typography.caption,
+    fontSize: 10,
+    color: '#FBBF24',
+    fontWeight: '700',
   },
   badgeRow: {
     flexDirection: 'row',

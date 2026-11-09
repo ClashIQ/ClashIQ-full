@@ -2,44 +2,10 @@ import { apiClient } from './client';
 import type {
   CreateChallengeRequest,
   CreateChallengeResponse,
+  ChallengeStatusResponse,
   JoinChallengeRequest,
   JoinChallengeResponse,
-  UserProfile,
 } from '@/types/api';
-
-function normalizeUserProfile(rawUser: any): UserProfile {
-  if (!rawUser) {
-    return {
-      id: '',
-      name: '',
-      email: '',
-      role: 'student',
-      xp: 0,
-      level: 1,
-      rating: 1200,
-      activeExamId: null,
-      isActive: true,
-      avatarUrl: null,
-      createdAt: new Date().toISOString(),
-    };
-  }
-
-  return {
-    id: rawUser.id || rawUser.ID || '',
-    name: rawUser.name || '',
-    email: rawUser.email || '',
-    role: rawUser.role || 'student',
-    xp: rawUser.xp ?? rawUser.XP ?? 0,
-    level: rawUser.level ?? 1,
-    rating: rawUser.rating ?? 1200,
-    activeExamId: rawUser.active_exam_id ?? rawUser.activeExamId ?? null,
-    activeExamName: rawUser.active_exam_name ?? rawUser.activeExamName,
-    isActive: rawUser.is_active ?? rawUser.isActive ?? true,
-    avatarUrl: rawUser.avatar_url ?? rawUser.avatarUrl ?? null,
-    language: rawUser.preferred_language ?? rawUser.language ?? 'en',
-    createdAt: rawUser.created_at ?? rawUser.createdAt ?? new Date().toISOString(),
-  };
-}
 
 export const challengeApi = {
   async createChallenge(data: CreateChallengeRequest): Promise<CreateChallengeResponse> {
@@ -53,13 +19,35 @@ export const challengeApi = {
     });
 
     const envelope = (res && typeof res === 'object' && 'data' in res) ? res.data : res;
-    const code = envelope?.invite_code || envelope?.code || '';
+    const challengeId = envelope?.challenge_id || envelope?.challengeId || envelope?.id || '';
+    const inviteCode = envelope?.invite_code || envelope?.inviteCode || envelope?.code || '';
+
     return {
-      code,
-      invite_code: code,
-      examId: envelope?.exam_id || envelope?.examId || '',
+      challenge_id: challengeId,
+      invite_code: inviteCode,
+      code: inviteCode,
+      exam_id: envelope?.exam_id || envelope?.examId,
+      examId: envelope?.exam_id || envelope?.examId,
+      game_mode: envelope?.game_mode || gameMode,
       mode: gameMode === 'CLASSIC_DUEL' ? 'classic' : 'quick',
-      hostId: envelope?.host_id || envelope?.hostId || '',
+      expires_at: envelope?.expires_at || envelope?.expiresAt,
+      hostId: envelope?.host_id || envelope?.hostId,
+    };
+  },
+
+  async getChallenge(challengeId: string): Promise<ChallengeStatusResponse> {
+    const res = await apiClient<any>(`/challenges/${challengeId}`, {
+      method: 'GET',
+      requiresAuth: true,
+    });
+
+    const envelope = (res && typeof res === 'object' && 'data' in res) ? res.data : res;
+    return {
+      id: envelope?.id || challengeId,
+      status: envelope?.status || 'PENDING',
+      invite_code: envelope?.invite_code || envelope?.code || '',
+      battle_id: envelope?.battle_id || envelope?.battleId,
+      challenged_id: envelope?.challenged_id || envelope?.challengedId,
     };
   },
 
@@ -73,16 +61,16 @@ export const challengeApi = {
     });
 
     const envelope = (res && typeof res === 'object' && 'data' in res) ? res.data : res;
+    const battleId = envelope?.battle_id || envelope?.battleId || '';
+
     return {
-      battleId: envelope?.battle_id || envelope?.battleId || '',
-      battle_id: envelope?.battle_id || envelope?.battleId || '',
-      wsUrl: envelope?.ws_url || envelope?.wsUrl || '',
-      ws_url: envelope?.ws_url || envelope?.wsUrl || '',
-      examId: envelope?.exam_id || envelope?.examId || '',
-      mode: envelope?.game_mode === 'CLASSIC_DUEL' ? 'classic' : 'quick',
-      host: normalizeUserProfile(envelope?.host),
+      status: envelope?.status || 'MATCHED',
+      battle_id: battleId,
+      battleId,
+      wsUrl: envelope?.ws_url || envelope?.wsUrl,
+      ws_url: envelope?.ws_url || envelope?.wsUrl,
+      examId: envelope?.exam_id || envelope?.examId,
+      exam_id: envelope?.exam_id || envelope?.examId,
     };
   },
 };
-
-

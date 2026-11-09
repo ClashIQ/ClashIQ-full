@@ -18,6 +18,8 @@ import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
 import { Button } from '@/components/common/Button';
 import { Badge } from '@/components/common/Badge';
 import { useAuth } from '@/context/AuthContext';
+import { EmailVerificationModal } from '@/components/auth/EmailVerificationModal';
+import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
 
 export default function RegisterScreen() {
   const router = useRouter();
@@ -31,6 +33,8 @@ export default function RegisterScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isNetworkError, setIsNetworkError] = useState(false);
+  const [showOtpModal, setShowOtpModal] = useState(false);
+  const [devOtp, setDevOtp] = useState<string | undefined>(undefined);
 
   const handleRegister = async () => {
     setErrorMessage(null);
@@ -58,14 +62,18 @@ export default function RegisterScreen() {
 
     setIsLoading(true);
     try {
-      await register({
+      const res: any = await register({
         name: trimmedName,
         email: trimmedEmail,
         password,
         preferred_language: language,
       });
-      // New users route to choose their exam!
-      router.replace('/select-exam' as any);
+
+      // HTTP 201 Success -> Open OTP Verification Modal (PRD Journey 1)
+      if (res?.dev_otp || res?.devOtp) {
+        setDevOtp(res.dev_otp || res.devOtp);
+      }
+      setShowOtpModal(true);
     } catch (err: any) {
       if (__DEV__) {
         console.error('[Registration failed]', err);
@@ -85,6 +93,13 @@ export default function RegisterScreen() {
       password: password || 'SecurePass123!',
       preferred_language: language,
     });
+    setDevOtp('123456');
+    setShowOtpModal(true);
+  };
+
+  const handleOtpVerified = () => {
+    setShowOtpModal(false);
+    // SuccessState -> OnboardingExamSelection (PRD Journey 1)
     router.replace('/select-exam' as any);
   };
 
@@ -214,6 +229,14 @@ export default function RegisterScreen() {
               }
               iconPosition="right"
             />
+
+            {/* Google Sign-In Flow (PRD Checklist) */}
+            <GoogleSignInButton
+              mode="continue"
+              theme="dark"
+              onSuccess={() => router.replace('/select-exam' as any)}
+              onError={(err) => setErrorMessage(err)}
+            />
           </View>
 
           {/* Footer: Login Link */}
@@ -225,6 +248,20 @@ export default function RegisterScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* OTP Verification Modal (PRD Journey 1) */}
+      <EmailVerificationModal
+        visible={showOtpModal}
+        email={email.trim().toLowerCase()}
+        initialDevOtp={devOtp}
+        onSuccess={handleOtpVerified}
+        onClose={() => {
+          setShowOtpModal(false);
+          // If modal is closed without verification, user can still proceed to select-exam or dashboard,
+          // and the UnverifiedEmailBanner will persist at the top of the app.
+          router.replace('/select-exam' as any);
+        }}
+      />
     </SafeAreaView>
   );
 }

@@ -134,7 +134,8 @@ export default function HomeDashboardScreen() {
   const handleStartFriendBattle = (
     mode: BattleMode,
     opponent: BattlePlayer,
-    isHost: boolean
+    isHost: boolean,
+    battleId?: string
   ) => {
     router.push({
       pathname: '/battle' as any,
@@ -145,6 +146,7 @@ export default function HomeDashboardScreen() {
         opponentElo: opponent.rating.toString(),
         opponentInitials: opponent.avatarInitials,
         examName: profile.activeExamName,
+        battleId: battleId || '',
       },
     });
   };

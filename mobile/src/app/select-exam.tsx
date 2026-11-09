@@ -7,8 +7,6 @@ import {
   ScrollView,
   FlatList,
   TouchableOpacity,
-  StatusBar as RNStatusBar,
-  Platform,
   ActivityIndicator,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -22,13 +20,31 @@ import { EXAM_CATEGORIES, EXAMS, getExamById } from '@/mock/exams.mock';
 import { examApi } from '@/services/api/exam.api';
 import { useAuth } from '@/context/AuthContext';
 import { API_CONFIG } from '@/constants/config';
-import type { ExamCategoryId, Exam } from '@/types/exam.types';
+import type { ExamCategoryId, Exam, ExamCategory } from '@/types/exam.types';
+
+export function normalizeExamCategory(rawCategory: any): ExamCategoryId {
+  if (!rawCategory) return 'SSC';
+  const str = String(
+    typeof rawCategory === 'object'
+      ? rawCategory.name || rawCategory.id || rawCategory.slug || ''
+      : rawCategory
+  ).trim();
+
+  const lower = str.toLowerCase();
+  if (lower.includes('railway') || lower.includes('rrb') || lower === 'railway') return 'Railway';
+  if (lower.includes('bank') || lower.includes('ibps') || lower.includes('sbi') || lower === 'banking') return 'Banking';
+  if (lower.includes('state') || lower.includes('govt') || lower === 'stategovt') return 'StateGovt';
+  if (lower.includes('ssc')) return 'SSC';
+
+  return 'SSC';
+}
 
 export default function SelectExamScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ currentExamId?: string }>();
   const { updateUserExam, user } = useAuth();
 
+  const [categoriesList, setCategoriesList] = useState<ExamCategory[]>(EXAM_CATEGORIES);
   const [selectedCategory, setSelectedCategory] = useState<ExamCategoryId>('SSC');
   const [selectedExamId, setSelectedExamId] = useState<string>(
     params.currentExamId || user?.activeExamId || ''
@@ -38,31 +54,92 @@ export default function SelectExamScreen() {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Fetch live exams if backend is configured
+  // Fetch live exams & categories from backend
   useEffect(() => {
     async function loadExams() {
       if (API_CONFIG.USE_MOCK) return;
 
       setIsLoading(true);
       setErrorMessage(null);
+
       try {
-        const remoteExams = await examApi.getAllExams();
-        if (remoteExams && remoteExams.length > 0) {
-          const mappedExams: Exam[] = remoteExams.map((e) => ({
-            id: e.id,
-            name: e.name,
-            shortName: (e.slug || e.code || e.name || 'EXAM').toUpperCase(),
-            category: (e.categoryId?.toUpperCase() as any) || 'SSC',
-            description: e.description,
-            subjectsCount: e.subjects?.length || 4,
-            estimatedAspirants: '10L+',
-            languages: e.languages || ['English', 'Hindi'],
-            isPopular: true,
-          }));
-          setExamsList(mappedExams);
+        const [remoteExamsResult, remoteCategoriesResult] = await Promise.allSettled([
+          examApi.getAllExams(),
+          examApi.getCategories(),
+        ]);
+
+        // 1. Process remote categories if available
+        if (
+          remoteCategoriesResult.status === 'fulfilled' &&
+          remoteCategoriesResult.value &&
+          remoteCategoriesResult.value.length > 0
+        ) {
+          const uniqueCats = new Map<string, ExamCategory>();
+          EXAM_CATEGORIES.forEach((c) => uniqueCats.set(c.id, c));
+
+          remoteCategoriesResult.value.forEach((rc) => {
+            const catId = normalizeExamCategory(rc.name || rc.slug || rc.id);
+            const icon =
+              catId === 'Railway'
+                ? 'train-outline'
+                : catId === 'Banking'
+                ? 'card-outline'
+                : catId === 'StateGovt'
+                ? 'business-outline'
+                : 'school-outline';
+
+            uniqueCats.set(catId, {
+              id: catId,
+              label: rc.name || catId,
+              icon,
+            });
+          });
+
+          setCategoriesList(Array.from(uniqueCats.values()));
+        }
+
+        // 2. Process remote exams
+        if (
+          remoteExamsResult.status === 'fulfilled' &&
+          remoteExamsResult.value &&
+          remoteExamsResult.value.length > 0
+        ) {
+          const mappedRemoteExams: Exam[] = remoteExamsResult.value.map((e) => {
+            const category = normalizeExamCategory(e.categoryId);
+            return {
+              id: e.id,
+              name: e.name,
+              shortName: (e.slug || e.code || e.name || 'EXAM').toUpperCase(),
+              category,
+              description: e.description || `Comprehensive syllabus, live duels and practice for ${e.name}`,
+              subjectsCount: e.subjects?.length || 4,
+              estimatedAspirants: '25L+',
+              languages: e.languages && e.languages.length > 0 ? e.languages : ['English', 'Hindi'],
+              isPopular: true,
+            };
+          });
+
+          // Merge: Remote exams from backend take precedence,
+          // while preserving all other exam categories so Railway, Banking, and State Govt remain full!
+          const examMap = new Map<string, Exam>();
+          EXAMS.forEach((item) => {
+            const key = item.name.toLowerCase().replace(/[\s-_]+/g, '');
+            examMap.set(key, item);
+          });
+
+          mappedRemoteExams.forEach((remote) => {
+            const key = remote.name.toLowerCase().replace(/[\s-_]+/g, '');
+            const existing = examMap.get(key);
+            examMap.set(key, {
+              ...existing,
+              ...remote,
+              id: remote.id,
+            });
+          });
+
+          setExamsList(Array.from(examMap.values()));
         }
       } catch (err: any) {
-        // Keep fallback mock exams available if offline, but show notice
         setErrorMessage('Unable to sync live exam catalog. Showing local catalog.');
       } finally {
         setIsLoading(false);
@@ -73,7 +150,10 @@ export default function SelectExamScreen() {
   }, []);
 
   const filteredExams = useMemo<Exam[]>(
-    () => examsList.filter((e) => e.category === selectedCategory),
+    () =>
+      examsList.filter(
+        (e) => normalizeExamCategory(e.category) === normalizeExamCategory(selectedCategory)
+      ),
     [examsList, selectedCategory]
   );
 
@@ -139,11 +219,11 @@ export default function SelectExamScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.tabsContent}
         >
-          {EXAM_CATEGORIES.map((cat) => (
+          {categoriesList.map((cat) => (
             <ExamCategoryTab
               key={cat.id}
               category={cat}
-              isSelected={selectedCategory === cat.id}
+              isSelected={normalizeExamCategory(selectedCategory) === normalizeExamCategory(cat.id)}
               onPress={() => setSelectedCategory(cat.id)}
             />
           ))}
@@ -179,7 +259,7 @@ export default function SelectExamScreen() {
           )}
           ListHeaderComponent={
             <Text style={styles.categoryHeading}>
-              {EXAM_CATEGORIES.find((c) => c.id === selectedCategory)?.label ?? ''} Exams
+              {categoriesList.find((c) => normalizeExamCategory(c.id) === normalizeExamCategory(selectedCategory))?.label ?? selectedCategory} Exams
             </Text>
           }
           ListEmptyComponent={
@@ -197,66 +277,69 @@ export default function SelectExamScreen() {
           <View style={styles.selectedInfo}>
             <Ionicons name="checkmark-circle" size={18} color={Colors.status.success} />
             <Text style={styles.selectedLabel} numberOfLines={1}>
-              {selectedExam.name}
+              {selectedExam.name} ({selectedExam.category})
             </Text>
           </View>
         ) : (
-          <Text style={styles.noSelectionLabel}>No exam selected yet</Text>
+          <View style={styles.selectedInfo}>
+            <Text style={styles.noSelectionText}>Please choose an exam to continue</Text>
+          </View>
         )}
 
         <Button
-          title={isSubmitting ? 'Updating Active Exam...' : 'Confirm & Continue'}
+          title={isSubmitting ? 'Switching Exam...' : 'Confirm Target Exam'}
           onPress={handleConfirm}
+          disabled={!selectedExam || isSubmitting}
           variant="primary"
-          size="md"
-          disabled={!selectedExamId || isSubmitting}
-          style={styles.continueBtn}
+          size="lg"
+          icon={
+            isSubmitting ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Ionicons name="checkmark" size={18} color="#FFFFFF" />
+            )
+          }
         />
       </View>
     </SafeAreaView>
   );
 }
 
-const STATUSBAR_HEIGHT = Platform.OS === 'android' ? (RNStatusBar.currentHeight ?? 0) : 0;
-
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Colors.background.primary,
-    paddingTop: STATUSBAR_HEIGHT,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: Spacing[4],
-    paddingVertical: Spacing[4],
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border.default,
+    paddingTop: Spacing[4],
+    paddingBottom: Spacing[3],
     gap: Spacing[3],
   },
   backBtn: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
     borderRadius: Radius.md,
     backgroundColor: Colors.background.secondary,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: Colors.border.default,
-    flexShrink: 0,
   },
   headerText: {
     flex: 1,
+    gap: 2,
   },
   headerTitle: {
     ...Typography.h2,
     color: Colors.text.primary,
-    fontSize: 20,
+    fontWeight: '800',
   },
   headerSubtitle: {
     ...Typography.caption,
     color: Colors.text.secondary,
-    marginTop: 2,
   },
   tabsWrapper: {
     borderBottomWidth: 1,
@@ -265,6 +348,7 @@ const styles = StyleSheet.create({
   tabsContent: {
     paddingHorizontal: Spacing[4],
     paddingVertical: Spacing[3],
+    gap: Spacing[2],
   },
   noticeBar: {
     flexDirection: 'row',
@@ -272,43 +356,43 @@ const styles = StyleSheet.create({
     gap: Spacing[2],
     backgroundColor: 'rgba(245, 158, 11, 0.1)',
     marginHorizontal: Spacing[4],
-    marginTop: Spacing[2],
-    padding: Spacing[2],
+    marginTop: Spacing[3],
+    paddingHorizontal: Spacing[3],
+    paddingVertical: Spacing[2],
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.3)',
+    borderColor: Colors.status.warning,
   },
   noticeText: {
     ...Typography.caption,
     color: Colors.status.warning,
-    fontSize: 11,
     flex: 1,
   },
   loaderBox: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing[2],
+    gap: Spacing[3],
   },
   loadingText: {
-    ...Typography.caption,
+    ...Typography.body,
     color: Colors.text.secondary,
   },
   listContent: {
-    paddingHorizontal: Spacing[4],
-    paddingBottom: Spacing[4],
+    padding: Spacing[4],
+    gap: Spacing[3],
   },
   categoryHeading: {
     ...Typography.label,
-    color: Colors.text.muted,
+    color: Colors.text.secondary,
     textTransform: 'uppercase',
     letterSpacing: 1,
-    marginTop: Spacing[4],
-    marginBottom: Spacing[3],
+    marginBottom: Spacing[1],
   },
   emptyState: {
     alignItems: 'center',
-    paddingVertical: Spacing[8],
+    justifyContent: 'center',
+    paddingVertical: Spacing[12],
     gap: Spacing[3],
   },
   emptyText: {
@@ -316,11 +400,10 @@ const styles = StyleSheet.create({
     color: Colors.text.muted,
   },
   footer: {
-    paddingHorizontal: Spacing[4],
-    paddingVertical: Spacing[4],
+    backgroundColor: Colors.background.secondary,
     borderTopWidth: 1,
     borderTopColor: Colors.border.default,
-    backgroundColor: Colors.background.secondary,
+    padding: Spacing[4],
     gap: Spacing[3],
   },
   selectedInfo: {
@@ -330,16 +413,12 @@ const styles = StyleSheet.create({
   },
   selectedLabel: {
     ...Typography.body,
-    color: Colors.status.success,
     fontWeight: '600',
+    color: Colors.text.primary,
     flex: 1,
   },
-  noSelectionLabel: {
+  noSelectionText: {
     ...Typography.caption,
     color: Colors.text.muted,
-    textAlign: 'center',
-  },
-  continueBtn: {
-    width: '100%',
   },
 });

@@ -1,14 +1,6 @@
 import { API_CONFIG } from '@/constants/config';
 import { TokenStorage } from '@/services/api/storage';
-import type {
-  WSClientAction,
-  WSServerEvent,
-  WSFrame,
-  WSQuestionPayload,
-  WSOpponentProgressPayload,
-  WSQuestionResultPayload,
-  WSBattleCompletedPayload,
-} from '@/types/api';
+import type { WSServerEvent } from '@/types/api';
 
 export type SocketStatus =
   | 'disconnected'
@@ -34,6 +26,10 @@ export class BattleSocketService {
 
   public getStatus(): SocketStatus {
     return this.status;
+  }
+
+  public getBattleId(): string | null {
+    return this.battleId;
   }
 
   public onStatusChange(callback: (status: SocketStatus) => void): () => void {
@@ -62,7 +58,8 @@ export class BattleSocketService {
 
     const token = await TokenStorage.getAccessToken();
     const baseWsUrl = customWsUrl || API_CONFIG.WS_URL;
-    const wsUrl = `${baseWsUrl}?token=${encodeURIComponent(token || '')}&battle_id=${encodeURIComponent(this.battleId || '')}`;
+    // Step 1: Open WebSocket Connection: ws://<HOST>/ws?token=<ACCESS_TOKEN>
+    const wsUrl = `${baseWsUrl}?token=${encodeURIComponent(token || '')}`;
 
     try {
       this.ws = new WebSocket(wsUrl);
@@ -70,18 +67,24 @@ export class BattleSocketService {
       this.ws.onopen = () => {
         this.setStatus('connected');
         this.reconnectAttempts = 0;
-        // Join the battle room immediately on open
+
+        // Step 2: Join Battle Room immediately on open
         if (this.battleId) {
-          this.send('join_battle', { battleId: this.battleId });
+          this.send('join_battle', {
+            battle_id: this.battleId,
+          });
         }
       };
 
       this.ws.onmessage = (event) => {
         try {
-          const frame: WSFrame = JSON.parse(event.data);
-          this.dispatch(frame.type, frame.payload);
+          const data = JSON.parse(event.data);
+          const eventType = data.event_type || data.type;
+          if (eventType) {
+            this.dispatch(eventType, data);
+          }
         } catch {
-          // Non-JSON frame ignored
+          // Ignore non-JSON frames
         }
       };
 
@@ -107,39 +110,50 @@ export class BattleSocketService {
 
     this.setStatus('reconnecting');
     this.reconnectAttempts += 1;
-    const delay = Math.min(1000 * Math.pow(2, this.reconnectAttempts), 10000);
+    const delay = Math.min(1000 * Math.pow(2, this.reconnectAttempts), 8000);
 
     this.reconnectTimeoutId = setTimeout(() => {
       this.initSocket(customWsUrl);
     }, delay);
   }
 
-  public send(action: WSClientAction | string, payload: any = {}): void {
+  public send(eventType: string, data: Record<string, any> = {}): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       return;
     }
-    const frame: WSFrame = {
-      type: action,
-      payload,
+
+    // Server contract: payload must have event_type at root
+    const payload = {
+      event_type: eventType,
+      battle_id: data.battle_id || this.battleId,
+      ...data,
     };
-    this.ws.send(JSON.stringify(frame));
+
+    this.ws.send(JSON.stringify(payload));
   }
 
-  // Authoritative action helpers
-  public sendPlayerReady(): void {
-    this.send('player_ready', { battleId: this.battleId });
+  // Step 3: Send Player Ready
+  public sendPlayerReady(battleId?: string): void {
+    const id = battleId || this.battleId;
+    if (!id) return;
+    this.send('player_ready', { battle_id: id });
   }
 
-  public submitAnswer(questionId: string, optionId: string, timeSpentMs: number): void {
+  // Step 6: Submit Answer
+  public submitAnswer(questionId: string, selectedOptionId: string, responseTimeMs: number): void {
+    if (!this.battleId) return;
+
     this.send('submit_answer', {
-      battleId: this.battleId,
-      questionId,
-      optionId,
-      timeSpentMs,
+      battle_id: this.battleId,
+      payload: {
+        question_id: questionId,
+        selected_option_id: selectedOptionId,
+        response_time_ms: responseTimeMs,
+      },
     });
   }
 
-  // Subscribe to authoritative backend events
+  // Subscribe to backend events
   public on<T = any>(event: WSServerEvent | string, callback: EventCallback<T>): () => void {
     if (!this.listeners.has(event)) {
       this.listeners.set(event, new Set());
@@ -150,17 +164,17 @@ export class BattleSocketService {
     };
   }
 
-  private dispatch(event: string, payload: any) {
-    // If server provides deadline or timestamp, track clock offset
-    if (payload?.serverTimeEpochMs) {
-      this.serverClockOffsetMs = payload.serverTimeEpochMs - Date.now();
+  private dispatch(event: string, data: any) {
+    if (data?.timestamp || data?.deadline) {
+      const serverTime = data.timestamp ? new Date(data.timestamp).getTime() : Date.now();
+      this.serverClockOffsetMs = serverTime - Date.now();
     }
 
     const cbs = this.listeners.get(event);
     if (cbs) {
       cbs.forEach((cb) => {
         try {
-          cb(payload);
+          cb(data);
         } catch {
           // Listener error guarded
         }
@@ -174,6 +188,7 @@ export class BattleSocketService {
 
   public disconnect(): void {
     this.cleanup();
+    this.battleId = null;
     this.setStatus('disconnected');
   }
 
@@ -195,4 +210,3 @@ export class BattleSocketService {
 
 // Export singleton instance
 export const battleSocket = new BattleSocketService();
-

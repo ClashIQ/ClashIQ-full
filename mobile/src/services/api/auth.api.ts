@@ -6,6 +6,8 @@ import type {
   AuthResponse,
   RefreshResponse,
   UserProfile,
+  SendOtpResponse,
+  VerifyOtpResponse,
 } from '@/types/api';
 
 function normalizeUserProfile(rawUser: any): UserProfile {
@@ -20,6 +22,8 @@ function normalizeUserProfile(rawUser: any): UserProfile {
       rating: 1200,
       activeExamId: null,
       isActive: true,
+      isEmailVerified: false,
+      is_email_verified: false,
       avatarUrl: null,
       createdAt: new Date().toISOString(),
     };
@@ -34,6 +38,10 @@ function normalizeUserProfile(rawUser: any): UserProfile {
   const rating =
     activeExam?.user_rating ?? rawUser.rating ?? rawUser.user_rating ?? 1200;
 
+  const isVerified = Boolean(
+    rawUser.is_email_verified ?? rawUser.isEmailVerified ?? false
+  );
+
   return {
     id: rawUser.id || rawUser.ID || '',
     name: rawUser.name || '',
@@ -45,6 +53,8 @@ function normalizeUserProfile(rawUser: any): UserProfile {
     activeExamId,
     activeExamName,
     isActive: rawUser.is_active ?? rawUser.isActive ?? true,
+    isEmailVerified: isVerified,
+    is_email_verified: isVerified,
     avatarUrl: rawUser.avatar_url ?? rawUser.avatarUrl ?? null,
     language: rawUser.preferred_language ?? rawUser.preferredLanguage ?? rawUser.language ?? 'en',
     preferred_language: rawUser.preferred_language ?? rawUser.preferredLanguage ?? rawUser.language ?? 'en',
@@ -90,6 +100,8 @@ export const authApi = {
       refreshToken: refreshToken || '',
       access_token: accessToken,
       refresh_token: refreshToken,
+      expires_in: tokens.expires_in || res?.expires_in,
+      message: res?.message,
     };
   },
 
@@ -128,6 +140,85 @@ export const authApi = {
       refreshToken: refreshToken || '',
       access_token: accessToken,
       refresh_token: refreshToken,
+      expires_in: tokens.expires_in || res?.expires_in,
+      message: res?.message,
+    };
+  },
+
+  async sendEmailOtp(email: string): Promise<SendOtpResponse> {
+    const payload = {
+      email: email.trim().toLowerCase(),
+    };
+
+    const res = await apiClient<any>('/auth/email/send-otp', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      requiresAuth: false,
+    });
+
+    return {
+      message: res?.message || 'Verification code sent to your email',
+      email: res?.email || email,
+      dev_otp: res?.dev_otp || res?.devOtp,
+    };
+  },
+
+  async verifyEmailOtp(email: string, otp: string): Promise<VerifyOtpResponse> {
+    const payload = {
+      email: email.trim().toLowerCase(),
+      otp: otp.trim(),
+    };
+
+    const res = await apiClient<any>('/auth/email/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      requiresAuth: false,
+    });
+
+    const isVerified = Boolean(
+      res?.is_email_verified ?? res?.isEmailVerified ?? true
+    );
+
+    return {
+      message: res?.message || 'Email verified successfully',
+      is_email_verified: isVerified,
+      isEmailVerified: isVerified,
+    };
+  },
+
+  async googleSignIn(idToken: string): Promise<AuthResponse> {
+    const payload = {
+      id_token: idToken,
+    };
+
+    const res = await apiClient<any>('/auth/google', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      requiresAuth: false,
+    });
+
+    const tokens = res?.tokens || res?.data?.tokens || {};
+    const accessToken =
+      tokens.access_token || tokens.accessToken ||
+      res?.access_token || res?.accessToken || res?.token;
+    const refreshToken =
+      tokens.refresh_token || tokens.refreshToken ||
+      res?.refresh_token || res?.refreshToken;
+
+    if (accessToken && refreshToken) {
+      await TokenStorage.saveAuthTokens(accessToken, refreshToken);
+    }
+
+    const user = normalizeUserProfile(res?.user || res?.profile);
+
+    return {
+      user,
+      accessToken: accessToken || '',
+      refreshToken: refreshToken || '',
+      access_token: accessToken,
+      refresh_token: refreshToken,
+      expires_in: tokens.expires_in || res?.expires_in,
+      message: res?.message || 'Google sign-in successful',
     };
   },
 

@@ -77,22 +77,28 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
     if (!isSocketConnected) return;
 
     const unsubQuestion = battleSocket.on<WSQuestionPayload>('question_received', (payload) => {
+      const qId = payload.id || payload.question_id || payload.questionId || '';
+      const qText = payload.question_text || payload.text || '';
+      const qNum = payload.sequence_number || (payload.questionIndex !== undefined ? payload.questionIndex + 1 : 1);
+      const deadlineEpoch = payload.serverDeadlineEpochMs || (payload.deadline ? new Date(payload.deadline).getTime() : Date.now() + 30000);
+      const duration = payload.duration_seconds || Math.max(10, Math.ceil((deadlineEpoch - Date.now()) / 1000));
+
       setServerQuestion({
-        id: payload.questionId,
-        questionNumber: payload.questionIndex + 1,
-        text: payload.text,
-        subject: payload.subject,
-        topic: payload.topic,
-        timeLimitSeconds: Math.max(10, Math.ceil((payload.serverDeadlineEpochMs - Date.now()) / 1000)),
-        options: payload.options.map((o) => ({
+        id: qId,
+        questionNumber: qNum,
+        text: qText,
+        subject: currentQuestion?.subject || 'Exam',
+        topic: currentQuestion?.topic || 'General',
+        timeLimitSeconds: duration,
+        options: (payload.options || []).map((o) => ({
           id: o.id,
-          label: o.label,
-          text: o.text,
+          label: o.option_label || o.label || '',
+          text: o.option_text || o.text || '',
           isCorrect: false, // Hidden until question_result
         })),
         explanation: '',
       });
-      setServerDeadline(payload.serverDeadlineEpochMs);
+      setServerDeadline(deadlineEpoch);
       setSelectedOptionId(null);
       setIsAnswerLocked(false);
       setIsTimerExpired(false);
@@ -100,51 +106,69 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
     });
 
     const unsubOpponent = battleSocket.on<WSOpponentProgressPayload>('opponent_progress', (payload) => {
-      if (payload.answered) {
+      if (payload.opponent_answered || payload.answered) {
         setOpponentAnswered(true);
       }
     });
 
     const unsubResult = battleSocket.on<WSQuestionResultPayload>('question_result', (payload) => {
       setIsAnswerLocked(true);
-      setPlayerScore(payload.userScore);
-      setOpponentScore(payload.opponentScore);
-      setOpponentGotCorrect(payload.opponentWasCorrect);
+      const isP1 = payload.p1_result?.user_id === player.id;
+      const myResult = isP1 ? payload.p1_result : payload.p2_result;
+      const oppResult = isP1 ? payload.p2_result : payload.p1_result;
+
+      const myScore = myResult?.total_score ?? payload.userScore ?? 0;
+      const oppScore = oppResult?.total_score ?? payload.opponentScore ?? 0;
+      const oppCorrect = oppResult?.is_correct ?? payload.opponentWasCorrect ?? false;
+
+      setPlayerScore(myScore);
+      setOpponentScore(oppScore);
+      setOpponentGotCorrect(oppCorrect);
       setOpponentAnswered(true);
 
+      const correctOptId = payload.correct_option_id || payload.correctOptionId || '';
+      const explanation = payload.explanation || '';
+
       // Reveal correct option on current question
-      if (serverQuestion) {
-        setServerQuestion((prev) =>
-          prev
-            ? {
-                ...prev,
-                explanation: payload.explanation,
-                options: prev.options.map((o) => ({
-                  ...o,
-                  isCorrect: o.id === payload.correctOptionId || o.label === payload.correctOptionId,
-                })),
-              }
-            : null
-        );
-      }
+      setServerQuestion((prev) =>
+        prev
+          ? {
+              ...prev,
+              explanation,
+              options: prev.options.map((o) => ({
+                ...o,
+                isCorrect: o.id === correctOptId || o.label === correctOptId,
+              })),
+            }
+          : null
+      );
     });
 
     const unsubCompleted = battleSocket.on<WSBattleCompletedPayload>('battle_completed', (payload) => {
+      const winnerId = payload.winner_id || payload.winnerId;
       let winner: 'player' | 'opponent' | 'draw' = 'draw';
-      if (payload.winnerId === player.id) winner = 'player';
-      else if (payload.winnerId) winner = 'opponent';
+      if (winnerId === player.id) winner = 'player';
+      else if (winnerId) winner = 'opponent';
+      else if (payload.is_draw) winner = 'draw';
+
+      const isP1 = player.id !== opponent.id;
+      const finalUserScore = payload.userScore ?? (isP1 ? payload.p1_final_score : payload.p2_final_score) ?? 0;
+      const finalOppScore = payload.opponentScore ?? (isP1 ? payload.p2_final_score : payload.p1_final_score) ?? 0;
+      const ratingChange = payload.ratingChange ?? (isP1 ? payload.p1_rating_change : payload.p2_rating_change) ?? 0;
+      const newRating = payload.newRating ?? (isP1 ? payload.p1_new_rating : payload.p2_new_rating) ?? player.rating;
+      const xpEarned = payload.xpEarned ?? payload.xp_earned ?? 0;
 
       onFinish({
         winner,
-        playerScore: payload.userScore,
-        opponentScore: payload.opponentScore,
+        playerScore: finalUserScore,
+        opponentScore: finalOppScore,
         playerCorrectAnswers: playerCorrectCount,
         opponentCorrectAnswers: opponentCorrectCount,
         playerAvgSpeedSeconds: 4.5,
         opponentAvgSpeedSeconds: 5.2,
-        xpEarned: payload.xpEarned,
-        ratingChange: payload.ratingChange,
-        newRating: payload.newRating,
+        xpEarned,
+        ratingChange,
+        newRating,
       });
     });
 
@@ -154,7 +178,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
       unsubResult();
       unsubCompleted();
     };
-  }, [isSocketConnected, player.id, playerCorrectCount, opponentCorrectCount, onFinish]);
+  }, [isSocketConnected, currentQuestion, player.id, player.rating, opponent.id, playerCorrectCount, opponentCorrectCount, onFinish]);
 
   // 1. Initialize per-question round (for offline/mock simulation)
   useEffect(() => {

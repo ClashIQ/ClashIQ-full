@@ -17,6 +17,31 @@ export interface LoginRequest {
   password: string;
 }
 
+export interface SendOtpRequest {
+  email: string;
+}
+
+export interface SendOtpResponse {
+  message: string;
+  email: string;
+  dev_otp?: string;
+}
+
+export interface VerifyOtpRequest {
+  email: string;
+  otp: string;
+}
+
+export interface VerifyOtpResponse {
+  message: string;
+  is_email_verified: boolean;
+  isEmailVerified?: boolean;
+}
+
+export interface GoogleAuthRequest {
+  id_token: string;
+}
+
 export interface RefreshRequest {
   refreshToken?: string;
   refresh_token?: string;
@@ -27,6 +52,7 @@ export interface RefreshResponse {
   refreshToken: string;
   access_token?: string;
   refresh_token?: string;
+  expires_in?: number;
 }
 
 export interface AuthResponse {
@@ -35,6 +61,8 @@ export interface AuthResponse {
   refreshToken: string;
   access_token?: string;
   refresh_token?: string;
+  expires_in?: number;
+  message?: string;
   token?: string;
 }
 
@@ -53,6 +81,8 @@ export interface UserProfile {
   active_exam_name?: string;
   isActive: boolean;
   is_active?: boolean;
+  isEmailVerified: boolean;
+  is_email_verified: boolean;
   avatarUrl: string | null;
   avatar_url?: string | null;
   language?: string;
@@ -189,59 +219,78 @@ export interface PracticeCompleteResponse {
 
 // 5. Matchmaking & Friend Challenge Types
 export interface MatchmakingJoinRequest {
-  game_mode?: 'QUICK_DUEL' | 'CLASSIC_DUEL' | string;
-  mode?: 'quick' | 'classic' | string;
+  game_mode: 'QUICK_DUEL' | 'CLASSIC_DUEL' | string;
+  mode?: string;
   examId?: string;
   exam_id?: string;
 }
 
 export interface MatchmakingJoinResponse {
-  ticketId: string;
-  status: 'queued' | 'matched' | string;
-  battleId?: string;
+  ticket_id: string;
+  exam_id?: string;
+  game_mode?: string;
+  current_rating?: number;
+  status: string;
+  estimated_wait_seconds?: number;
+  ticketId?: string;
   battle_id?: string;
+  battleId?: string;
   wsUrl?: string;
   ws_url?: string;
 }
 
 export interface MatchmakingStatusResponse {
-  status: 'queued' | 'matched' | 'expired' | string;
-  battleId?: string;
+  status: 'QUEUED' | 'MATCHED' | 'EXPIRED' | string;
   battle_id?: string;
+  battleId?: string;
+  opponent_id?: string;
+  opponentId?: string;
   wsUrl?: string;
   ws_url?: string;
 }
 
 export interface CreateChallengeRequest {
-  game_mode?: 'QUICK_DUEL' | 'CLASSIC_DUEL' | string;
+  game_mode: 'QUICK_DUEL' | 'CLASSIC_DUEL' | string;
   mode?: 'quick' | 'classic' | string;
   examId?: string;
   exam_id?: string;
 }
 
 export interface CreateChallengeResponse {
-  code?: string;
-  invite_code?: string;
-  examId?: string;
+  challenge_id: string;
+  invite_code: string;
   exam_id?: string;
+  game_mode?: string;
+  expires_at?: string;
+  code?: string;
+  examId?: string;
   mode?: 'quick' | 'classic' | string;
   hostId?: string;
 }
 
+export interface ChallengeStatusResponse {
+  id: string;
+  status: 'PENDING' | 'ACCEPTED' | 'EXPIRED' | string;
+  invite_code: string;
+  battle_id?: string;
+  challenged_id?: string;
+}
+
 export interface JoinChallengeRequest {
-  invite_code?: string;
+  invite_code: string;
   code?: string;
 }
 
 export interface JoinChallengeResponse {
-  battleId: string;
-  battle_id?: string;
-  wsUrl: string;
+  status: 'MATCHED' | string;
+  battle_id: string;
+  battleId?: string;
+  wsUrl?: string;
   ws_url?: string;
-  examId: string;
+  examId?: string;
   exam_id?: string;
-  mode: 'quick' | 'classic' | string;
-  host: UserProfile;
+  mode?: 'quick' | 'classic' | string;
+  host?: UserProfile;
 }
 
 // 6. Battles & History Types
@@ -278,6 +327,8 @@ export interface BattleHistoryItemDto {
 // 7. WebSocket Frames
 export type WSClientAction = 'join_battle' | 'player_ready' | 'submit_answer';
 export type WSServerEvent =
+  | 'joined_battle'
+  | 'battle_starting'
   | 'battle_started'
   | 'question_received'
   | 'opponent_progress'
@@ -286,50 +337,100 @@ export type WSServerEvent =
   | 'opponent_disconnected';
 
 export interface WSFrame<T = any> {
-  type: string;
-  payload: T;
+  type?: string;
+  event_type?: string;
+  payload?: T;
+  [key: string]: any;
+}
+
+export interface WSBattleStartingPayload {
+  event_type?: string;
+  battle_id: string;
+  countdown_seconds: number;
+  total_questions: number;
 }
 
 export interface WSQuestionPayload {
-  questionId: string;
-  questionIndex: number;
-  totalQuestions: number;
-  text: string;
-  subject: string;
-  topic: string;
-  serverDeadlineEpochMs: number; // Monotonic authoritative server deadline
+  event_type?: string;
+  id: string;
+  question_id?: string;
+  questionId?: string;
+  question_text: string;
+  text?: string;
+  question_type?: string;
+  sequence_number: number;
+  questionIndex?: number;
+  duration_seconds: number;
+  marks?: number;
   options: {
     id: string;
-    label: string;
-    text: string;
+    option_label?: string;
+    label?: string;
+    option_text?: string;
+    text?: string;
   }[];
+  deadline: string;
+  serverDeadlineEpochMs?: number;
 }
 
 export interface WSOpponentProgressPayload {
-  opponentId: string;
-  answered: boolean;
+  event_type?: string;
+  battle_id: string;
+  opponent_answered: boolean;
+  opponent_id: string;
+  answered?: boolean;
+  opponentId?: string;
   timeSpentMs?: number;
 }
 
+export interface PlayerRoundResult {
+  user_id: string;
+  selected_option: string;
+  is_correct: boolean;
+  response_time_ms: number;
+  score_awarded: number;
+  speed_bonus: number;
+  total_score: number;
+}
+
 export interface WSQuestionResultPayload {
-  questionId: string;
-  isCorrect: boolean;
-  correctOptionId: string;
+  event_type?: string;
+  sequence_number: number;
+  question_id: string;
+  correct_option_id: string;
   explanation: string;
-  speedBonus: number; // +0 ... +50
-  userScore: number;
-  opponentScore: number;
-  opponentWasCorrect: boolean;
+  p1_result: PlayerRoundResult;
+  p2_result: PlayerRoundResult;
+  // Normalized fallbacks
+  questionId?: string;
+  isCorrect?: boolean;
+  correctOptionId?: string;
+  speedBonus?: number;
+  userScore?: number;
+  opponentScore?: number;
+  opponentWasCorrect?: boolean;
 }
 
 export interface WSBattleCompletedPayload {
-  battleId: string;
-  winnerId: string | null; // null if draw
-  userScore: number;
-  opponentScore: number;
-  ratingChange: number;
-  newRating: number;
-  xpEarned: number;
+  event_type?: string;
+  battle_id: string;
+  winner_id: string | null;
+  is_draw: boolean;
+  p1_final_score: number;
+  p2_final_score: number;
+  p1_rating_change: number;
+  p2_rating_change: number;
+  p1_new_rating: number;
+  p2_new_rating: number;
+  xp_earned: number;
+  // Normalized fallbacks
+  battleId?: string;
+  winnerId?: string | null;
+  userScore?: number;
+  opponentScore?: number;
+  ratingChange?: number;
+  newRating?: number;
+  xpEarned?: number;
 }
 
 // 8. Leaderboard & Analytics Types
@@ -352,6 +453,11 @@ export interface UserAnalyticsDto {
   winRate: number;
   overallAccuracy: number;
   averageResponseTimeSeconds: number;
+  wins?: number;
+  losses?: number;
+  draws?: number;
+  totalXpEarned?: number;
+  currentLevel?: number;
 }
 
 export interface TopicAnalyticsDto {

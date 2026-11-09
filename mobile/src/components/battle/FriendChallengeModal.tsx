@@ -14,6 +14,7 @@ import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { challengeApi } from '@/services/api/challenge.api';
+import { useAuth } from '@/context/AuthContext';
 import { API_CONFIG } from '@/constants/config';
 import {
   MOCK_CURRENT_USER,
@@ -30,7 +31,8 @@ interface FriendChallengeModalProps {
   onStartFriendBattle: (
     mode: BattleMode,
     opponent: BattlePlayer,
-    isHost: boolean
+    isHost: boolean,
+    battleId?: string
   ) => void;
 }
 
@@ -43,14 +45,25 @@ export const FriendChallengeModal: React.FC<FriendChallengeModalProps> = ({
   onClose,
   onStartFriendBattle,
 }) => {
+  const { user } = useAuth();
+  const currentUserPlayer: BattlePlayer = {
+    id: user?.id || MOCK_CURRENT_USER.id,
+    name: user?.name || MOCK_CURRENT_USER.name,
+    avatarInitials: user?.name ? user.name.substring(0, 2).toUpperCase() : 'ME',
+    rating: user?.rating || MOCK_CURRENT_USER.rating,
+  };
+
   const [activeTab, setActiveTab] = useState<TabType>('create');
 
   // Create Challenge state
   const [createdMode, setCreatedMode] = useState<BattleMode>('quick');
   const [generatedCode, setGeneratedCode] = useState<string>('');
+  const [createdChallengeId, setCreatedChallengeId] = useState<string | null>(null);
   const [isCopied, setIsCopied] = useState<boolean>(false);
   const [isFriendJoined, setIsFriendJoined] = useState<boolean>(false);
   const [friendPlayer, setFriendPlayer] = useState<BattlePlayer | null>(null);
+  const [isCreating, setIsCreating] = useState<boolean>(false);
+  const [isJoining, setIsJoining] = useState<boolean>(false);
 
   // Join Challenge state
   const [joinCodeInput, setJoinCodeInput] = useState<string>('');
@@ -58,17 +71,17 @@ export const FriendChallengeModal: React.FC<FriendChallengeModalProps> = ({
 
   // Lobby readiness state
   const [inLobby, setInLobby] = useState<boolean>(false);
-  const [lobbyHost, setLobbyHost] = useState<BattlePlayer>(MOCK_CURRENT_USER);
+  const [lobbyHost, setLobbyHost] = useState<BattlePlayer>(currentUserPlayer);
   const [lobbyOpponent, setLobbyOpponent] = useState<BattlePlayer | null>(null);
   const [lobbyMode, setLobbyMode] = useState<BattleMode>('quick');
-  const [isUserReady, setIsUserReady] = useState<boolean>(false);
+  const [isUserReady, setIsUserReady] = useState<boolean>(true);
   const [isOpponentReady, setIsOpponentReady] = useState<boolean>(false);
 
   // Reset or initialize on open
   useEffect(() => {
     if (visible) {
-      const code = generateChallengeCode();
-      setGeneratedCode(code);
+      setGeneratedCode('');
+      setCreatedChallengeId(null);
       setIsCopied(false);
       setIsFriendJoined(false);
       setFriendPlayer(null);
@@ -77,12 +90,40 @@ export const FriendChallengeModal: React.FC<FriendChallengeModalProps> = ({
       setInLobby(false);
       setIsUserReady(false);
       setIsOpponentReady(false);
+      setIsCreating(false);
+      setIsJoining(false);
     }
   }, [visible]);
 
-  // Simulate friend joining the created challenge after 4 seconds if in create lobby
+  // Player 1 polling: Poll GET /api/v1/challenges/{id} every 1.5 seconds
   useEffect(() => {
-    if (inLobby && !lobbyOpponent) {
+    if (!visible || !createdChallengeId || API_CONFIG.USE_MOCK) return;
+
+    const pollInterval = setInterval(async () => {
+      try {
+        const res = await challengeApi.getChallenge(createdChallengeId);
+        if (res.status === 'ACCEPTED' && res.battle_id) {
+          clearInterval(pollInterval);
+          const friend: BattlePlayer = {
+            id: res.challenged_id || 'opponent-p2',
+            name: 'Friend Aspirant',
+            avatarInitials: 'FR',
+            rating: 1200,
+          };
+          onClose();
+          onStartFriendBattle(createdMode, friend, true, res.battle_id);
+        }
+      } catch {
+        // Continue polling
+      }
+    }, 1500);
+
+    return () => clearInterval(pollInterval);
+  }, [visible, createdChallengeId, createdMode, onClose, onStartFriendBattle]);
+
+  // Simulate friend joining if offline/mock
+  useEffect(() => {
+    if (inLobby && !lobbyOpponent && API_CONFIG.USE_MOCK) {
       const timer = setTimeout(() => {
         const mockFriend: BattlePlayer = {
           id: 'u-friend-demo',
@@ -99,9 +140,9 @@ export const FriendChallengeModal: React.FC<FriendChallengeModalProps> = ({
     }
   }, [inLobby, lobbyOpponent]);
 
-  // Simulate opponent toggling ready 1.5s after user readies up
+  // Simulate opponent toggling ready 1.5s after user readies up in mock mode
   useEffect(() => {
-    if (inLobby && isUserReady && !isOpponentReady) {
+    if (inLobby && isUserReady && !isOpponentReady && API_CONFIG.USE_MOCK) {
       const oppReadyTimer = setTimeout(() => {
         setIsOpponentReady(true);
       }, 1500);
@@ -109,9 +150,9 @@ export const FriendChallengeModal: React.FC<FriendChallengeModalProps> = ({
     }
   }, [inLobby, isUserReady, isOpponentReady]);
 
-  // When both are ready, automatically launch the duel after 1s
+  // When both ready in mock mode -> start
   useEffect(() => {
-    if (inLobby && isUserReady && isOpponentReady && lobbyOpponent) {
+    if (inLobby && isUserReady && isOpponentReady && lobbyOpponent && API_CONFIG.USE_MOCK) {
       const launchTimer = setTimeout(() => {
         onClose();
         onStartFriendBattle(lobbyMode, lobbyOpponent, true);
@@ -121,8 +162,15 @@ export const FriendChallengeModal: React.FC<FriendChallengeModalProps> = ({
   }, [inLobby, isUserReady, isOpponentReady, lobbyOpponent, lobbyMode, onClose, onStartFriendBattle]);
 
   // Handle Copy Code
-  const handleCopyCode = () => {
+  const handleCopyCode = async () => {
     setIsCopied(true);
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(generatedCode);
+      }
+    } catch {
+      // Ignored
+    }
     setTimeout(() => setIsCopied(false), 2500);
   };
 
@@ -137,31 +185,51 @@ export const FriendChallengeModal: React.FC<FriendChallengeModalProps> = ({
     }
   };
 
-  // Enter Waiting Room for Created Challenge
+  // Player 1: Create Challenge Room
   const handleEnterCreatedLobby = async () => {
-    setLobbyHost(MOCK_CURRENT_USER);
-    setLobbyOpponent(null);
-    setLobbyMode(createdMode);
-    setIsUserReady(false);
-    setIsOpponentReady(false);
-    setInLobby(true);
+    setIsCreating(true);
+    setJoinError(null);
+
+    const gameMode = createdMode === 'classic' ? 'CLASSIC_DUEL' : 'QUICK_DUEL';
 
     if (!API_CONFIG.USE_MOCK) {
       try {
         const res = await challengeApi.createChallenge({
-          examId: activeExamId,
-          mode: createdMode,
+          game_mode: gameMode,
         });
-        if (res && res.code) {
-          setGeneratedCode(res.code);
-        }
-      } catch {
-        // Fallback to client-generated code
+
+        const code = res.invite_code || res.code || '';
+        const challengeId = res.challenge_id || '';
+
+        setGeneratedCode(code);
+        setCreatedChallengeId(challengeId);
+        setLobbyHost(currentUserPlayer);
+        setLobbyOpponent(null);
+        setLobbyMode(createdMode);
+        setIsUserReady(true);
+        setInLobby(true);
+      } catch (err: any) {
+        setJoinError(err?.message || 'Failed to create challenge room. Please try again.');
+      } finally {
+        setIsCreating(false);
       }
+      return;
     }
+
+    // Mock fallback
+    const code = generateChallengeCode();
+    setGeneratedCode(code);
+    setCreatedChallengeId('mock-' + code);
+    setLobbyHost(currentUserPlayer);
+    setLobbyOpponent(null);
+    setLobbyMode(createdMode);
+    setIsUserReady(true);
+    setIsOpponentReady(false);
+    setInLobby(true);
+    setIsCreating(false);
   };
 
-  // Validate and Join Challenge
+  // Player 2: Join Challenge
   const handleJoinChallenge = async () => {
     setJoinError(null);
     const code = joinCodeInput.trim().toUpperCase();
@@ -171,32 +239,34 @@ export const FriendChallengeModal: React.FC<FriendChallengeModalProps> = ({
       return;
     }
 
+    setIsJoining(true);
+
     if (!API_CONFIG.USE_MOCK) {
       try {
-        const res = await challengeApi.joinChallenge({ code });
-        if (res) {
-          setLobbyHost({
-            id: res.host?.id || 'host-1',
-            name: res.host?.name || 'Challenger',
-            avatarInitials: res.host?.name?.substring(0, 2).toUpperCase() || 'CH',
-            rating: res.host?.rating || 1420,
-            isHost: true,
-          });
-          setLobbyOpponent(MOCK_CURRENT_USER);
-          setLobbyMode((res.mode as BattleMode) || 'quick');
-          setIsUserReady(false);
-          setIsOpponentReady(true);
-          setInLobby(true);
+        const res = await challengeApi.joinChallenge({ invite_code: code });
+        if (res && res.battle_id) {
+          const hostPlayer: BattlePlayer = {
+            id: 'host-player',
+            name: 'Friend Aspirant',
+            avatarInitials: 'FA',
+            rating: 1200,
+          };
+          onClose();
+          onStartFriendBattle(createdMode, hostPlayer, false, res.battle_id);
           return;
         }
       } catch (err: any) {
-        setJoinError(err.message || 'Failed to join challenge room.');
+        setJoinError(err.message || 'Invalid or expired room code. Please check and try again.');
+        setIsJoining(false);
         return;
+      } finally {
+        setIsJoining(false);
       }
     }
 
     // Mock validation fallback
     const challenge = MOCK_CHALLENGE_REGISTRY[code];
+    setIsJoining(false);
 
     if (!challenge) {
       setJoinError('Challenge room not found. Please double-check the invitation code.');
@@ -311,39 +381,36 @@ export const FriendChallengeModal: React.FC<FriendChallengeModalProps> = ({
                       </Pressable>
                     </View>
 
-                    {/* Generated Room Code Box */}
-                    <View style={styles.codeCard}>
-                      <Text style={styles.codeCardLabel}>INVITATION ROOM CODE</Text>
-                      <Text style={styles.codeDisplay}>{generatedCode}</Text>
-                      <View style={styles.codeActionsRow}>
-                        <Button
-                          title={isCopied ? 'Code Copied!' : 'Copy Code'}
-                          onPress={handleCopyCode}
-                          variant="secondary"
-                          size="sm"
-                          icon={
-                            <Ionicons
-                              name={isCopied ? 'checkmark' : 'copy-outline'}
-                              size={14}
-                              color={Colors.accent.blue}
-                            />
-                          }
-                        />
-                        <Button
-                          title="Share"
-                          onPress={handleShareCode}
-                          variant="secondary"
-                          size="sm"
-                          icon={<Ionicons name="share-social-outline" size={14} color={Colors.accent.blue} />}
-                        />
+                    {/* Summary Info */}
+                    <View style={styles.summaryCard}>
+                      <View style={styles.summaryRow}>
+                        <Ionicons name="person-outline" size={16} color={Colors.accent.blue} />
+                        <Text style={styles.summaryText}>Host: <Text style={{ color: Colors.text.primary, fontWeight: '700' }}>{currentUserPlayer.name}</Text></Text>
+                      </View>
+                      <View style={styles.summaryRow}>
+                        <Ionicons name="time-outline" size={16} color={Colors.accent.purple} />
+                        <Text style={styles.summaryText}>Pace: <Text style={{ color: Colors.text.primary, fontWeight: '700' }}>{createdMode === 'quick' ? '15s per question' : '20s per question'}</Text></Text>
+                      </View>
+                      <View style={styles.summaryRow}>
+                        <Ionicons name="share-social-outline" size={16} color={Colors.status.warning} />
+                        <Text style={styles.summaryText}>A 6-digit code will be generated for your friend.</Text>
                       </View>
                     </View>
 
+                    {/* Creation Error Banner if any */}
+                    {joinError && (
+                      <View style={styles.errorBanner}>
+                        <Ionicons name="alert-circle" size={16} color={Colors.status.error} />
+                        <Text style={styles.errorText}>{joinError}</Text>
+                      </View>
+                    )}
+
                     <Button
-                      title="Open Waiting Lobby"
+                      title={isCreating ? "Creating Room..." : "Create & Open Lobby"}
                       onPress={handleEnterCreatedLobby}
+                      disabled={isCreating}
                       variant="purple"
-                      size="md"
+                      size="lg"
                       icon={<Ionicons name="arrow-forward" size={16} color="#FFFFFF" />}
                       iconPosition="right"
                     />
@@ -385,9 +452,9 @@ export const FriendChallengeModal: React.FC<FriendChallengeModalProps> = ({
                     </View>
 
                     <Button
-                      title="Join Lobby"
+                      title={isJoining ? "Joining..." : "Join Lobby"}
                       onPress={handleJoinChallenge}
-                      disabled={joinCodeInput.trim().length !== 6}
+                      disabled={isJoining || joinCodeInput.trim().length !== 6}
                       variant="primary"
                       size="md"
                       icon={<Ionicons name="enter-outline" size={16} color="#FFFFFF" />}
@@ -407,6 +474,34 @@ export const FriendChallengeModal: React.FC<FriendChallengeModalProps> = ({
                   <Text style={styles.lobbyExamName}>{activeExamName}</Text>
                 </View>
 
+                {/* Generated Room Code Box */}
+                <View style={styles.codeCard}>
+                  <Text style={styles.codeCardLabel}>INVITATION ROOM CODE</Text>
+                  <Text style={styles.codeDisplay}>{generatedCode}</Text>
+                  <View style={styles.codeActionsRow}>
+                    <Button
+                      title={isCopied ? 'Code Copied!' : 'Copy Code'}
+                      onPress={handleCopyCode}
+                      variant="secondary"
+                      size="sm"
+                      icon={
+                        <Ionicons
+                          name={isCopied ? 'checkmark' : 'copy-outline'}
+                          size={14}
+                          color={Colors.accent.blue}
+                        />
+                      }
+                    />
+                    <Button
+                      title="Share"
+                      onPress={handleShareCode}
+                      variant="secondary"
+                      size="sm"
+                      icon={<Ionicons name="share-social-outline" size={14} color={Colors.accent.blue} />}
+                    />
+                  </View>
+                </View>
+
                 {/* Players Ready Cards */}
                 <View style={styles.lobbyPlayersRow}>
                   {/* Player 1 (Host) */}
@@ -419,8 +514,8 @@ export const FriendChallengeModal: React.FC<FriendChallengeModalProps> = ({
                     </Text>
                     <Text style={styles.lobbyElo}>{lobbyHost.rating} ELO</Text>
                     <Badge
-                      label={isUserReady ? 'READY' : 'NOT READY'}
-                      variant={isUserReady ? 'success' : 'muted'}
+                      label="HOST (READY)"
+                      variant="success"
                     />
                   </View>
 
@@ -438,7 +533,7 @@ export const FriendChallengeModal: React.FC<FriendChallengeModalProps> = ({
                         </Text>
                         <Text style={styles.lobbyElo}>{lobbyOpponent.rating} ELO</Text>
                         <Badge
-                          label={isOpponentReady ? 'READY' : 'WAITING'}
+                          label={isOpponentReady ? 'READY' : 'JOINED'}
                           variant={isOpponentReady ? 'success' : 'warning'}
                         />
                       </>
@@ -460,33 +555,17 @@ export const FriendChallengeModal: React.FC<FriendChallengeModalProps> = ({
                   {!lobbyOpponent ? (
                     <Text style={styles.lobbyStatusText}>
                       Share code <Text style={{ color: Colors.accent.blue, fontWeight: '700' }}>{generatedCode}</Text> with your friend.
-                      (Simulating join in ~3s for demo)
-                    </Text>
-                  ) : !isUserReady ? (
-                    <Text style={styles.lobbyStatusText}>
-                      Opponent connected! Tap "I'm Ready" to start duel.
-                    </Text>
-                  ) : !isOpponentReady ? (
-                    <Text style={[styles.lobbyStatusText, { color: Colors.status.warning }]}>
-                      Waiting for opponent to ready up...
+                      {API_CONFIG.USE_MOCK ? ' (Simulating join in ~3.5s for demo)' : ' Battle launches automatically when they connect!'}
                     </Text>
                   ) : (
                     <Text style={[styles.lobbyStatusText, { color: Colors.status.success, fontWeight: '700' }]}>
-                      Both players ready! Launching Duel Arena...
+                      Both players connected! Launching Duel Arena...
                     </Text>
                   )}
                 </View>
 
                 {/* Lobby Actions */}
                 <View style={styles.lobbyActions}>
-                  <Button
-                    title={isUserReady ? 'Ready! (Starting...)' : "I'm Ready"}
-                    onPress={() => setIsUserReady(true)}
-                    disabled={!lobbyOpponent || isUserReady}
-                    variant="primary"
-                    size="lg"
-                    icon={<Ionicons name="flash" size={16} color="#FFFFFF" />}
-                  />
                   <Button
                     title="Leave Lobby"
                     onPress={() => setInLobby(false)}
@@ -629,6 +708,23 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     fontSize: 10,
     color: Colors.text.muted,
+  },
+  summaryCard: {
+    backgroundColor: Colors.background.primary,
+    borderRadius: Radius.lg,
+    padding: Spacing[3],
+    borderWidth: 1,
+    borderColor: Colors.border.default,
+    gap: Spacing[2],
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing[2],
+  },
+  summaryText: {
+    ...Typography.caption,
+    color: Colors.text.secondary,
   },
   codeCard: {
     backgroundColor: Colors.background.primary,

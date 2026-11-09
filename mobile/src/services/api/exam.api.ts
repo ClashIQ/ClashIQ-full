@@ -1,16 +1,30 @@
 import { apiClient } from './client';
 import type {
   ExamDto,
+  ExamCategoryDto,
   ExamSubjectDto,
   ExamSectionDto,
 } from '@/types/api';
 
+export function normalizeCategoryName(cat: any): string {
+  if (!cat) return 'SSC';
+  const val = typeof cat === 'object' ? (cat.name || cat.slug || cat.id || '') : String(cat);
+  const lower = val.toLowerCase();
+  if (lower.includes('railway') || lower.includes('rrb')) return 'Railway';
+  if (lower.includes('bank') || lower.includes('ibps') || lower.includes('sbi')) return 'Banking';
+  if (lower.includes('state') || lower.includes('govt')) return 'StateGovt';
+  if (lower.includes('ssc')) return 'SSC';
+  return val;
+}
+
 function normalizeExam(e: any, defaultCategory = 'SSC'): ExamDto {
-  const cat = e.category || e.categoryId || e.category_id || defaultCategory;
+  const rawCat = e.category || e.categoryId || e.category_id || defaultCategory;
+  const normalizedCat = normalizeCategoryName(rawCat);
   const name = e.name || '';
+
   return {
     id: e.id || e.ID || '',
-    categoryId: cat,
+    categoryId: normalizedCat,
     name,
     code: e.code || e.slug || name,
     slug: e.slug || (typeof name === 'string' ? name.toLowerCase().replace(/\s+/g, '-') : '') || '',
@@ -23,10 +37,52 @@ function normalizeExam(e: any, defaultCategory = 'SSC'): ExamDto {
 }
 
 export const examApi = {
-  async getAllExams(): Promise<ExamDto[]> {
+  async getCategories(): Promise<ExamCategoryDto[]> {
+    try {
+      const res = await apiClient<any>('/exam-categories', {
+        method: 'GET',
+        requiresAuth: false,
+      });
+      const envelope = (res && typeof res === 'object' && 'data' in res) ? res.data : res;
+      if (Array.isArray(envelope) && envelope.length > 0) {
+        return envelope.map((c: any) => ({
+          id: c.id || c.slug || c.name,
+          name: c.name || c.label || c.slug,
+          slug: c.slug || c.id,
+          iconUrl: c.iconUrl || c.icon_url || null,
+        }));
+      }
+    } catch {
+      // Fallback
+    }
+
+    try {
+      const res = await apiClient<any>('/exams/categories', {
+        method: 'GET',
+        requiresAuth: false,
+      });
+      const envelope = (res && typeof res === 'object' && 'data' in res) ? res.data : res;
+      if (Array.isArray(envelope) && envelope.length > 0) {
+        return envelope.map((c: any) => ({
+          id: c.id || c.slug || c.name,
+          name: c.name || c.label || c.slug,
+          slug: c.slug || c.id,
+          iconUrl: c.iconUrl || c.icon_url || null,
+        }));
+      }
+    } catch {
+      // Fallback
+    }
+
+    return [];
+  },
+
+  async getAllExams(categoryId?: string): Promise<ExamDto[]> {
+    const params = categoryId ? { categoryId, category: categoryId } : undefined;
     const res = await apiClient<any>('/exams', {
       method: 'GET',
       requiresAuth: false,
+      params,
     });
 
     const envelope = (res && typeof res === 'object' && 'data' in res) ? res.data : res;
@@ -36,10 +92,10 @@ export const examApi = {
       envelope.forEach((item) => {
         if (item && Array.isArray(item.exams)) {
           item.exams.forEach((ex: any) => {
-            all.push(normalizeExam(ex, item.category || 'SSC'));
+            all.push(normalizeExam(ex, item.category || item.name || 'SSC'));
           });
         } else if (item && (item.id || item.name)) {
-          all.push(normalizeExam(item, item.category || 'SSC'));
+          all.push(normalizeExam(item, item.category || item.categoryId || item.category_id || 'SSC'));
         }
       });
       return all;
@@ -97,5 +153,3 @@ export const examApi = {
 function itemIsExam(val: any): boolean {
   return val && typeof val === 'object' && (val.id || val.name);
 }
-
-

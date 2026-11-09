@@ -74,39 +74,51 @@ export default function BattleScreen() {
   // Live queue ticket id
   const [ticketId, setTicketId] = useState<string | null>(null);
 
-  // 1. Join matchmaking queue if real backend enabled
+  // 1. Join matchmaking queue or connect friend battle if real backend enabled
   useEffect(() => {
     let isCancelled = false;
 
-    async function startLiveMatchmaking() {
-      if (API_CONFIG.USE_MOCK || battleType === 'friend') return;
+    async function initBattleConnection() {
+      if (API_CONFIG.USE_MOCK) return;
 
-      try {
-        const queueRes = await matchmakingApi.joinQueue({
-          examId: activeExamId,
-          mode: battleMode,
-        });
-
-        if (!isCancelled && queueRes) {
-          setTicketId(queueRes.ticketId);
-
-          if (queueRes.status === 'matched' && queueRes.battleId) {
-            await battleSocket.connect(queueRes.battleId, queueRes.wsUrl);
-            setStage('opponent_found');
-          }
+      if (battleType === 'friend' && params.battleId) {
+        try {
+          await battleSocket.connect(params.battleId);
+        } catch {
+          // Socket connection error handled in service
         }
-      } catch {
-        // Fallback to client simulation if queue endpoint is not running
+        return;
+      }
+
+      if (battleType === 'matchmaking') {
+        try {
+          const gameMode = battleMode === 'classic' ? 'CLASSIC_DUEL' : 'QUICK_DUEL';
+          const queueRes = await matchmakingApi.joinQueue({
+            game_mode: gameMode,
+          });
+
+          if (!isCancelled && queueRes) {
+            setTicketId(queueRes.ticketId || queueRes.ticket_id || null);
+
+            if ((queueRes.status === 'matched' || queueRes.status === 'MATCHED') && (queueRes.battleId || queueRes.battle_id)) {
+              const bId = queueRes.battleId || queueRes.battle_id!;
+              await battleSocket.connect(bId, queueRes.wsUrl);
+              setStage('opponent_found');
+            }
+          }
+        } catch {
+          // Fallback to client simulation if queue endpoint is not running
+        }
       }
     }
 
-    startLiveMatchmaking();
+    initBattleConnection();
 
     return () => {
       isCancelled = true;
       battleSocket.disconnect();
     };
-  }, [activeExamId, battleMode, battleType]);
+  }, [activeExamId, battleMode, battleType, params.battleId]);
 
   const questions = getBattleQuestions(battleMode);
 

@@ -1,18 +1,32 @@
-﻿{
+{
   "cli": {
     "version": ">= 16.0.0",
     "appVersionSource": "local"
   },
   "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal"
+    },
     "preview": {
       "distribution": "internal",
       "android": {
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.examarena.invalid/api/v1",
-        "EXPO_PUBLIC_WS_URL": "wss://api.examarena.invalid/ws",
-        "EXPO_PUBLIC_USE_MOCK": "true"
+        "EXPO_PUBLIC_API_URL": "https://examarena-api-320793842068.asia-south1.run.app/api/v1",
+        "EXPO_PUBLIC_WS_URL": "wss://examarena-api-320793842068.asia-south1.run.app/ws",
+        "EXPO_PUBLIC_USE_MOCK": "false"
+      }
+    },
+    "production": {
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://examarena-api-320793842068.asia-south1.run.app/api/v1",
+        "EXPO_PUBLIC_WS_URL": "wss://examarena-api-320793842068.asia-south1.run.app/ws",
+        "EXPO_PUBLIC_USE_MOCK": "false"
       }
     }
   }
