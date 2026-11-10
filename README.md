@@ -77,12 +77,18 @@ frontend development server after changing environment variables.
 ```sh
 npm run test:backend
 npm run check:mobile
+npm run lint:mobile
 npm run lint:admin
 npm run build:admin
 ```
 
-Mobile linting is available through `npm --prefix frontend/mobile run lint`; the
-imported app does not yet include ESLint dependencies or configuration.
+## Google sign-in
+
+The student app supports native Google sign-in in development/production builds
+and Google Identity Services on web. Configure your OAuth client IDs and backend
+using [Google sign-in setup](docs/GOOGLE_SIGN_IN.md). For a native development
+build, start Metro with `npm run mobile:dev:tunnel`. Expo Go supports the other
+features and email/password login; Google sign-in requires an installed build.
 
 ## Deployment
 

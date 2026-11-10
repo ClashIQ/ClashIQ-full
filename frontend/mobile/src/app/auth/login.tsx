@@ -185,7 +185,6 @@ export default function LoginScreen() {
             <GoogleSignInButton
               mode="continue"
               theme="dark"
-              onSuccess={() => router.replace('/(tabs)' as any)}
               onError={(err) => setErrorMessage(err)}
             />
 

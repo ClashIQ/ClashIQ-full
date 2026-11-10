@@ -3,6 +3,7 @@ import { TokenStorage } from '@/services/api/storage';
 import { authApi } from '@/services/api/auth.api';
 import { userApi } from '@/services/api/user.api';
 import { API_CONFIG } from '@/constants/config';
+import { clearGoogleSession } from '@/services/auth/google';
 import { mockStudentProfile } from '@/mock/dashboard.mock';
 import type {
   UserProfile,
@@ -185,32 +186,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const googleLogin = async (idToken: string): Promise<AuthResponse> => {
     setIsLoading(true);
     try {
-      if (API_CONFIG.USE_MOCK) {
-        const mockUser: UserProfile = {
-          id: `usr_google_${Date.now()}`,
-          name: 'Google User',
-          email: 'google.aspirant@example.com',
-          role: 'student',
-          xp: 0,
-          level: 1,
-          rating: 1200,
-          activeExamId: null,
-          isActive: true,
-          isEmailVerified: true,
-          is_email_verified: true,
-          avatarUrl: null,
-          language: 'en',
-          createdAt: new Date().toISOString(),
-        };
-        setUser(mockUser);
-        return {
-          user: mockUser,
-          accessToken: 'mock_access_token',
-          refreshToken: 'mock_refresh_token',
-          message: 'Google sign-in successful',
-        };
-      }
-
       const res = await authApi.googleSignIn(idToken);
       try {
         const profile = await userApi.getProfile();
@@ -294,6 +269,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       await authApi.logout();
     } finally {
+      // An unavailable Google SDK must not prevent clearing the app session.
+      try { await clearGoogleSession(); } catch { /* The app session is still cleared below. */ }
       setUser(null);
       setIsVerificationModalVisible(false);
       setVerificationEmail('');

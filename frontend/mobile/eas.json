@@ -6,7 +6,8 @@
   "build": {
     "development": {
       "developmentClient": true,
-      "distribution": "internal"
+      "distribution": "internal",
+      "environment": "development"
     },
     "preview": {
       "distribution": "internal",
@@ -17,7 +18,8 @@
         "EXPO_PUBLIC_API_URL": "https://examarena-api-320793842068.asia-south1.run.app/api/v1",
         "EXPO_PUBLIC_WS_URL": "wss://examarena-api-320793842068.asia-south1.run.app/ws",
         "EXPO_PUBLIC_USE_MOCK": "false"
-      }
+      },
+      "environment": "preview"
     },
     "production": {
       "android": {
@@ -27,7 +29,8 @@
         "EXPO_PUBLIC_API_URL": "https://examarena-api-320793842068.asia-south1.run.app/api/v1",
         "EXPO_PUBLIC_WS_URL": "wss://examarena-api-320793842068.asia-south1.run.app/ws",
         "EXPO_PUBLIC_USE_MOCK": "false"
-      }
+      },
+      "environment": "production"
     }
   }
 }

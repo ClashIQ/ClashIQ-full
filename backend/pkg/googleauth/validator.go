@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -15,6 +16,7 @@ var (
 	ErrInvalidGoogleToken = errors.New("invalid or expired google id token")
 	ErrInvalidAudience    = errors.New("google token audience mismatch")
 	ErrEmailNotVerified   = errors.New("google email is not verified")
+	ErrNotConfigured      = errors.New("google sign-in is not configured")
 )
 
 type GoogleClaims struct {
@@ -58,6 +60,9 @@ func (v *HTTPValidator) ValidateToken(ctx context.Context, idToken string) (*Goo
 	if idToken == "" {
 		return nil, ErrInvalidGoogleToken
 	}
+	if len(v.allowedClientIDs) == 0 {
+		return nil, ErrNotConfigured
+	}
 
 	// Tokeninfo URL
 	endpoint := fmt.Sprintf("https://oauth2.googleapis.com/tokeninfo?id_token=%s", url.QueryEscape(idToken))
@@ -86,23 +91,28 @@ func (v *HTTPValidator) ValidateToken(ctx context.Context, idToken string) (*Goo
 		return nil, ErrInvalidGoogleToken
 	}
 
-	// Validate Audience or Authorized Party if client IDs are configured
-	// Supports Web client ID as serverClientId, as well as Android and iOS native client IDs
-	if len(v.allowedClientIDs) > 0 {
-		matched := false
-		for _, clientID := range v.allowedClientIDs {
-			if claims.Aud == clientID || claims.Azp == clientID {
-				matched = true
-				break
-			}
+	// The audience must identify this app. An allowed authorized party (azp)
+	// does not make a token intended for another application's audience valid.
+	matched := false
+	for _, clientID := range v.allowedClientIDs {
+		if claims.Aud == clientID {
+			matched = true
+			break
 		}
-		if !matched {
-			return nil, ErrInvalidAudience
-		}
+	}
+	if !matched {
+		return nil, ErrInvalidAudience
 	}
 
 	if claims.Sub == "" || claims.Email == "" {
 		return nil, ErrInvalidGoogleToken
+	}
+	expiresAt, err := strconv.ParseInt(claims.Exp, 10, 64)
+	if err != nil || expiresAt <= time.Now().Unix() {
+		return nil, ErrInvalidGoogleToken
+	}
+	if claims.EmailVerified != "true" {
+		return nil, ErrEmailNotVerified
 	}
 
 	return &claims, nil

@@ -187,8 +187,9 @@ export const authApi = {
   },
 
   async googleSignIn(idToken: string): Promise<AuthResponse> {
+    if (!idToken.trim()) throw new Error('Google did not return a sign-in credential.');
     const payload = {
-      id_token: idToken,
+      id_token: idToken.trim(),
     };
 
     const res = await apiClient<any>('/auth/google', {
@@ -205,11 +206,12 @@ export const authApi = {
       tokens.refresh_token || tokens.refreshToken ||
       res?.refresh_token || res?.refreshToken;
 
-    if (accessToken && refreshToken) {
-      await TokenStorage.saveAuthTokens(accessToken, refreshToken);
-    }
-
     const user = normalizeUserProfile(res?.user || res?.profile);
+
+    if (!accessToken || !refreshToken || !user.id) {
+      throw new Error('Google sign-in returned an incomplete session. Please try again.');
+    }
+    await TokenStorage.saveAuthTokens(accessToken, refreshToken);
 
     return {
       user,

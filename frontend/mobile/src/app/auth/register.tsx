@@ -234,7 +234,6 @@ export default function RegisterScreen() {
             <GoogleSignInButton
               mode="continue"
               theme="dark"
-              onSuccess={() => router.replace('/select-exam' as any)}
               onError={(err) => setErrorMessage(err)}
             />
           </View>

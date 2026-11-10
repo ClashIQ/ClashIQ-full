@@ -18,10 +18,14 @@
 | `POST` | `/api/v1/auth/register` | `authApi.register()` | `src/app/auth/register.tsx` | CONNECTED | Yes | Pending Live Host |
 | `POST` | `/api/v1/auth/email/send-otp` | `authApi.sendEmailOtp()` | `EmailVerificationModal`, `UnverifiedEmailBanner` | CONNECTED | Yes | Pending Live Host |
 | `POST` | `/api/v1/auth/email/verify-otp` | `authApi.verifyEmailOtp()` | `EmailVerificationModal` | CONNECTED | Yes | Pending Live Host |
-| `POST` | `/api/v1/auth/google` | `authApi.googleSignIn()` | `GoogleSignInButton` (`login.tsx`, `register.tsx`) | CONNECTED | Yes | Pending Live Host |
+| `POST` | `/api/v1/auth/google` | `authApi.googleSignIn()` | `GoogleSignInButton` (`login.tsx`, `register.tsx`) | CONNECTED | Yes | Pending OAuth client configuration and native device test |
 | `POST` | `/api/v1/auth/login` | `authApi.login()` | `src/app/auth/login.tsx` | CONNECTED | Yes | Pending Live Host |
 | `POST` | `/api/v1/auth/refresh` | `authApi.refreshToken()` | `apiClient` Interceptor | CONNECTED | Yes | Pending Live Host |
 | `POST` | `/api/v1/auth/logout` | `authApi.logout()` | `src/app/(tabs)/profile.tsx` | CONNECTED | Yes | Pending Live Host |
+
+Google sign-in uses the native Google SDK on Android/iOS development builds and
+Google Identity Services on web. Fake-token fallbacks have been removed. See
+[Google sign-in setup](../docs/GOOGLE_SIGN_IN.md) for OAuth clients and build steps.
 
 ---
 

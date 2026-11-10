@@ -183,6 +183,14 @@ func (h *Handler) GoogleSignIn(w http.ResponseWriter, r *http.Request) {
 
 	res, err := h.service.GoogleSignIn(r.Context(), req)
 	if err != nil {
+		if errors.Is(err, googleauth.ErrNotConfigured) {
+			response.Error(w, http.StatusServiceUnavailable, "GOOGLE_NOT_CONFIGURED", "Google sign-in is not available yet. Please use email and password.")
+			return
+		}
+		if errors.Is(err, googleauth.ErrEmailNotVerified) {
+			response.Error(w, http.StatusForbidden, "GOOGLE_EMAIL_NOT_VERIFIED", "Your Google email address must be verified before signing in.")
+			return
+		}
 		if errors.Is(err, googleauth.ErrInvalidGoogleToken) || errors.Is(err, googleauth.ErrInvalidAudience) {
 			response.Error(w, http.StatusUnauthorized, "INVALID_GOOGLE_TOKEN", err.Error())
 			return
