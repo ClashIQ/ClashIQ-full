@@ -1,0 +1,212 @@
+import { API_CONFIG } from '@/constants/config';
+import { TokenStorage } from '@/services/api/storage';
+import type { WSServerEvent } from '@/types/api';
+
+export type SocketStatus =
+  | 'disconnected'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'error';
+
+type EventCallback<T = any> = (payload: T) => void;
+
+export class BattleSocketService {
+  private ws: WebSocket | null = null;
+  private status: SocketStatus = 'disconnected';
+  private battleId: string | null = null;
+  private listeners: Map<string, Set<EventCallback>> = new Map();
+  private statusListeners: Set<(status: SocketStatus) => void> = new Set();
+  private reconnectAttempts = 0;
+  private maxReconnectAttempts = 5;
+  private reconnectTimeoutId: any = null;
+  private serverClockOffsetMs = 0;
+
+  constructor() {}
+
+  public getStatus(): SocketStatus {
+    return this.status;
+  }
+
+  public getBattleId(): string | null {
+    return this.battleId;
+  }
+
+  public onStatusChange(callback: (status: SocketStatus) => void): () => void {
+    this.statusListeners.add(callback);
+    callback(this.status);
+    return () => this.statusListeners.delete(callback);
+  }
+
+  private setStatus(newStatus: SocketStatus) {
+    this.status = newStatus;
+    this.statusListeners.forEach((cb) => cb(newStatus));
+  }
+
+  public async connect(battleId: string, customWsUrl?: string): Promise<void> {
+    this.battleId = battleId;
+    this.reconnectAttempts = 0;
+    await this.initSocket(customWsUrl);
+  }
+
+  private async initSocket(customWsUrl?: string): Promise<void> {
+    if (this.ws) {
+      this.cleanup();
+    }
+
+    this.setStatus('connecting');
+
+    const token = await TokenStorage.getAccessToken();
+    const baseWsUrl = customWsUrl || API_CONFIG.WS_URL;
+    // Step 1: Open WebSocket Connection: ws://<HOST>/ws?token=<ACCESS_TOKEN>
+    const wsUrl = `${baseWsUrl}?token=${encodeURIComponent(token || '')}`;
+
+    try {
+      this.ws = new WebSocket(wsUrl);
+
+      this.ws.onopen = () => {
+        this.setStatus('connected');
+        this.reconnectAttempts = 0;
+
+        // Step 2: Join Battle Room immediately on open
+        if (this.battleId) {
+          this.send('join_battle', {
+            battle_id: this.battleId,
+          });
+        }
+      };
+
+      this.ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          const eventType = data.event_type || data.type;
+          if (eventType) {
+            this.dispatch(eventType, data);
+          }
+        } catch {
+          // Ignore non-JSON frames
+        }
+      };
+
+      this.ws.onerror = () => {
+        this.setStatus('error');
+      };
+
+      this.ws.onclose = () => {
+        if (this.status !== 'disconnected') {
+          this.handleReconnect(customWsUrl);
+        }
+      };
+    } catch {
+      this.setStatus('error');
+    }
+  }
+
+  private handleReconnect(customWsUrl?: string) {
+    if (this.reconnectAttempts >= this.maxReconnectAttempts) {
+      this.setStatus('disconnected');
+      return;
+    }
+
+    this.setStatus('reconnecting');
+    this.reconnectAttempts += 1;
+    const delay = Math.min(1000 * Math.pow(2, this.reconnectAttempts), 8000);
+
+    this.reconnectTimeoutId = setTimeout(() => {
+      this.initSocket(customWsUrl);
+    }, delay);
+  }
+
+  public send(eventType: string, data: Record<string, any> = {}): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      return;
+    }
+
+    // Server contract: payload must have event_type at root
+    const payload = {
+      event_type: eventType,
+      battle_id: data.battle_id || this.battleId,
+      ...data,
+    };
+
+    this.ws.send(JSON.stringify(payload));
+  }
+
+  // Step 3: Send Player Ready
+  public sendPlayerReady(battleId?: string): void {
+    const id = battleId || this.battleId;
+    if (!id) return;
+    this.send('player_ready', { battle_id: id });
+  }
+
+  // Step 6: Submit Answer
+  public submitAnswer(questionId: string, selectedOptionId: string, responseTimeMs: number): void {
+    if (!this.battleId) return;
+
+    this.send('submit_answer', {
+      battle_id: this.battleId,
+      payload: {
+        question_id: questionId,
+        selected_option_id: selectedOptionId,
+        response_time_ms: responseTimeMs,
+      },
+    });
+  }
+
+  // Subscribe to backend events
+  public on<T = any>(event: WSServerEvent | string, callback: EventCallback<T>): () => void {
+    if (!this.listeners.has(event)) {
+      this.listeners.set(event, new Set());
+    }
+    this.listeners.get(event)!.add(callback);
+    return () => {
+      this.listeners.get(event)?.delete(callback);
+    };
+  }
+
+  private dispatch(event: string, data: any) {
+    if (data?.timestamp || data?.deadline) {
+      const serverTime = data.timestamp ? new Date(data.timestamp).getTime() : Date.now();
+      this.serverClockOffsetMs = serverTime - Date.now();
+    }
+
+    const cbs = this.listeners.get(event);
+    if (cbs) {
+      cbs.forEach((cb) => {
+        try {
+          cb(data);
+        } catch {
+          // Listener error guarded
+        }
+      });
+    }
+  }
+
+  public getServerNowEpochMs(): number {
+    return Date.now() + this.serverClockOffsetMs;
+  }
+
+  public disconnect(): void {
+    this.cleanup();
+    this.battleId = null;
+    this.setStatus('disconnected');
+  }
+
+  private cleanup(): void {
+    if (this.reconnectTimeoutId) {
+      clearTimeout(this.reconnectTimeoutId);
+      this.reconnectTimeoutId = null;
+    }
+    if (this.ws) {
+      this.ws.onopen = null;
+      this.ws.onmessage = null;
+      this.ws.onerror = null;
+      this.ws.onclose = null;
+      this.ws.close();
+      this.ws = null;
+    }
+  }
+}
+
+// Export singleton instance
+export const battleSocket = new BattleSocketService();
