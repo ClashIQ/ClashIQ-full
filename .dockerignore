@@ -7,3 +7,16 @@ ExamArena_Insomnia_Collection.json
 docker-compose.yml
 tmp/
 
+# The backend image does not need the frontend applications or root npm files.
+frontend/
+package.json
+package-lock.json
+
+# Exclude local configuration and generated artifacts at every depth.
+**/.env*
+**/node_modules/
+**/.expo/
+**/bin/
+**/*.exe
+**/*.log
+

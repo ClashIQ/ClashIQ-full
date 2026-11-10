@@ -1,0 +1,20 @@
+{
+  "name": "clashiq",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ClashIQ mobile, admin, and Go backend monorepo",
+  "scripts": {
+    "install:frontend": "npm ci --prefix frontend/mobile && npm ci --prefix frontend/admin",
+    "mobile": "npm --prefix frontend/mobile run start",
+    "mobile:tunnel": "npm --prefix frontend/mobile run start -- --go --tunnel",
+    "admin": "npm --prefix frontend/admin run dev",
+    "backend": "cd backend && go run ./cmd/api",
+    "migrate": "cd backend && go run ./cmd/migrate",
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
+    "test:backend": "cd backend && go test ./...",
+    "check:mobile": "cd frontend/mobile && npx tsc --noEmit",
+    "build:admin": "npm --prefix frontend/admin run build",
+    "lint:admin": "npm --prefix frontend/admin run lint"
+  }
+}

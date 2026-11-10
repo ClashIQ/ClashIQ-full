@@ -1,0 +1,24 @@
+# Local configuration; keep the documented templates.
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Dependencies, caches, and generated output.
+node_modules/
+.expo/
+dist/
+build/
+web-build/
+bin/
+coverage/
+*.tsbuildinfo
+*.exe
+*.test
+*.log
+
+# Local editor and operating-system files.
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

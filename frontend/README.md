@@ -1,5 +1,9 @@
 # ExamArena — Competitive Exam Gaming Platform
 
+> This directory is the frontend portion of the combined ClashIQ repository.
+> Commands below run from `frontend/`; the Go service is in `../backend/`.
+> See the [repository README](../README.md) for setup and commands from the root.
+
 ExamArena is a real-time competitive exam preparation platform designed for Indian government exam aspirants (SSC, Railway, Banking, and State examinations). The platform combines exam practice with esports-style gamification: real-time 1v1 duels, ranked matchmaking, subject mastery tracks, and comprehensive performance analytics.
 
 The repository is organized as two fully decoupled, independent frontend applications sharing a standardized domain model and API contract, backed by comprehensive architectural documentation.
