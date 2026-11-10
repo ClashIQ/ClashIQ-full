@@ -1,8 +1,8 @@
 {
-  "name": "clashiq",
+  "name": "clashiq-full",
   "version": "1.0.0",
   "private": true,
-  "description": "ClashIQ mobile, admin, and Go backend monorepo",
+  "description": "ClashIQ Full mobile, admin, and Go backend monorepo",
   "scripts": {
     "install:frontend": "npm ci --prefix frontend/mobile && npm ci --prefix frontend/admin",
     "mobile": "npm --prefix frontend/mobile run start",

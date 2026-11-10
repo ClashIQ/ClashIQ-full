@@ -1,9 +1,9 @@
-# ClashIQ
+# ClashIQ Full
 
 One repository for the ExamArena mobile app, administration dashboard, and Go API.
 
 ```text
-ClashIQ/
+ClashIQ-full/
   frontend/
     mobile/             Expo / React Native student app
     admin/              React / Vite administration dashboard
@@ -95,7 +95,7 @@ docker build -f deploy/Dockerfile -t clashiq-api .
 
 For Cloud Build, use `deploy/cloudbuild.yaml` and this repository's root as the
 build context. Reconnect any trigger that currently watches the separate backend
-repository to `ClashIQ/ClashIQ-frontend`. Frontend files and local secrets are
+repository to `ClashIQ/ClashIQ-full`. Frontend files and local secrets are
 excluded from the backend Docker build context.
 
 ## Repository history
@@ -104,7 +104,7 @@ This repository preserves the original backend history and imports the complete
 frontend history with a Git subtree merge under `frontend/`. Files are ordinary
 tracked files, not submodules. The original GitHub repositories are recorded as
 `backend-source` and `frontend-source` remotes for reference. `origin` points to
-`https://github.com/ClashIQ/ClashIQ-frontend.git`, which now hosts the combined
+`https://github.com/ClashIQ/ClashIQ-full.git`, which now hosts the combined
 project. Future frontend and backend changes belong in this repository.
 
 See [frontend documentation](frontend/README.md),
