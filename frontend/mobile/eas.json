@@ -7,6 +7,9 @@
     "development": {
       "developmentClient": true,
       "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "320793842068-sst0cn905hc9ds1e4nkll7iaq150r146.apps.googleusercontent.com"
+      },
       "environment": "development"
     },
     "preview": {
@@ -17,7 +20,8 @@
       "env": {
         "EXPO_PUBLIC_API_URL": "https://examarena-api-320793842068.asia-south1.run.app/api/v1",
         "EXPO_PUBLIC_WS_URL": "wss://examarena-api-320793842068.asia-south1.run.app/ws",
-        "EXPO_PUBLIC_USE_MOCK": "false"
+        "EXPO_PUBLIC_USE_MOCK": "false",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "320793842068-sst0cn905hc9ds1e4nkll7iaq150r146.apps.googleusercontent.com"
       },
       "environment": "preview"
     },
@@ -28,7 +32,8 @@
       "env": {
         "EXPO_PUBLIC_API_URL": "https://examarena-api-320793842068.asia-south1.run.app/api/v1",
         "EXPO_PUBLIC_WS_URL": "wss://examarena-api-320793842068.asia-south1.run.app/ws",
-        "EXPO_PUBLIC_USE_MOCK": "false"
+        "EXPO_PUBLIC_USE_MOCK": "false",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "320793842068-sst0cn905hc9ds1e4nkll7iaq150r146.apps.googleusercontent.com"
       },
       "environment": "production"
     }
