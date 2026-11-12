@@ -31,7 +31,12 @@ type Handler struct {
 	hub          *Hub
 	jwtManager   *jwt.Manager
 	battleEngine *battle.BattleEngine
+	createMatch  CreateMatchFunc
 }
+
+// CreateMatchFunc is the same signature as matchmaking.MatchCreatorFunc but
+// imported here to avoid a circular dependency.
+type CreateMatchFunc func(ctx context.Context, examID uuid.UUID, mode string, p1, p2 uuid.UUID) (*uuid.UUID, error)
 
 func NewHandler(hub *Hub, jwtManager *jwt.Manager, battleEngine *battle.BattleEngine) *Handler {
 	return &Handler{
@@ -39,6 +44,11 @@ func NewHandler(hub *Hub, jwtManager *jwt.Manager, battleEngine *battle.BattleEn
 		jwtManager:   jwtManager,
 		battleEngine: battleEngine,
 	}
+}
+
+// SetCreateMatch registers the match-creator callback used by the rematch system.
+func (h *Handler) SetCreateMatch(fn CreateMatchFunc) {
+	h.createMatch = fn
 }
 
 func (h *Handler) ServeWS(w http.ResponseWriter, r *http.Request) {
@@ -121,6 +131,20 @@ func (c *Client) readPump(h *Handler) {
 
 		case "heartbeat":
 			c.sendAck("heartbeat_ack", msg.BattleID)
+
+		case "request_rematch":
+			_ = h.battleEngine.RequestRematch(ctx, msg.BattleID, c.userID)
+
+		case "accept_rematch":
+			if h.createMatch != nil {
+				newBattleID, err := h.battleEngine.AcceptRematch(ctx, msg.BattleID, c.userID, h.createMatch)
+				if err == nil && newBattleID != nil {
+					log.Printf("Rematch created: new battle %s", newBattleID)
+				}
+			}
+
+		case "decline_rematch":
+			h.battleEngine.DeclineRematch(ctx, msg.BattleID, c.userID)
 		}
 	}
 }

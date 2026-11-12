@@ -51,6 +51,8 @@ export const matchmakingApi = {
     const envelope = (res && typeof res === 'object' && 'data' in res) ? res.data : res;
     const battleId = envelope?.battle_id || envelope?.battleId;
     const opponentId = envelope?.opponent_id || envelope?.opponentId;
+    const opponentName = envelope?.opponent_name || envelope?.opponentName;
+    const opponentRating = envelope?.opponent_rating || envelope?.opponentRating;
 
     return {
       status: envelope?.status || 'QUEUED',
@@ -58,6 +60,10 @@ export const matchmakingApi = {
       battleId,
       opponent_id: opponentId,
       opponentId,
+      opponent_name: opponentName,
+      opponentName,
+      opponent_rating: opponentRating,
+      opponentRating,
       wsUrl: envelope?.ws_url || envelope?.wsUrl,
       ws_url: envelope?.ws_url || envelope?.wsUrl,
     };

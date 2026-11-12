@@ -9,11 +9,20 @@ import (
 	"github.com/google/uuid"
 )
 
+// BotUserID is the well-known UUID for the ClashIQ bot dummy player.
+var BotUserID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
+
+// BotMatchCallback is called after a bot battle is created so the engine can
+// start the bot's auto-answer goroutine.
+type BotMatchCallback func(battleID, botUserID uuid.UUID)
+
+// MatchCreatorFunc creates a new authoritative battle and returns its ID.
 type MatchCreatorFunc func(ctx context.Context, examID uuid.UUID, mode string, p1, p2 uuid.UUID) (*uuid.UUID, error)
 
 type MatcherEngine struct {
 	queueMgr     *RedisQueueManager
 	createMatch  MatchCreatorFunc
+	onBotMatch   BotMatchCallback
 	activeQueues map[string]bool
 	stopCh       chan struct{}
 }
@@ -25,6 +34,11 @@ func NewMatcherEngine(queueMgr *RedisQueueManager, createMatch MatchCreatorFunc)
 		activeQueues: make(map[string]bool),
 		stopCh:       make(chan struct{}),
 	}
+}
+
+// SetBotMatchCallback registers a callback invoked when a player is matched with the bot.
+func (m *MatcherEngine) SetBotMatchCallback(cb BotMatchCallback) {
+	m.onBotMatch = cb
 }
 
 func (m *MatcherEngine) RegisterQueue(queueKey string) {
@@ -63,61 +77,57 @@ func (m *MatcherEngine) matchTick(ctx context.Context) {
 			delete(m.activeQueues, queueKey)
 			continue
 		}
-		if len(candidates) < 2 {
-			continue
-		}
 
 		matchedIndices := make(map[int]bool)
 
-		// Iterate through candidates starting from the oldest enqueued
-		for i := 0; i < len(candidates); i++ {
-			if matchedIndices[i] {
-				continue
-			}
-
-			p1 := candidates[i]
-			waitSeconds := float64(now-p1.EnqueuedAt) / 1000.0
-
-			// 60-second queue timeout
-			if waitSeconds > 60 {
-				_ = m.queueMgr.Dequeue(ctx, p1.UserID)
-				matchedIndices[i] = true
-				continue
-			}
-
-			// Dynamic Elo Tolerance Expansion
-			// Base: 80 pts, Expands by 15 pts/sec, Capped at 400 pts
-			tolerance := 80.0 + (waitSeconds * 15.0)
-			if tolerance > 400.0 {
-				tolerance = 400.0
-			}
-
-			bestMatchIndex := -1
-			closestDiff := math.MaxFloat64
-
-			for j := i + 1; j < len(candidates); j++ {
-				if matchedIndices[j] {
+		// ── Real-player matching ─────────────────────────────────────────────
+		if len(candidates) >= 2 {
+			for i := 0; i < len(candidates); i++ {
+				if matchedIndices[i] {
 					continue
 				}
 
-				p2 := candidates[j]
-				diff := math.Abs(float64(p1.Rating - p2.Rating))
+				p1 := candidates[i]
+				waitSeconds := float64(now-p1.EnqueuedAt) / 1000.0
 
-				if diff <= tolerance && diff < closestDiff {
-					closestDiff = diff
-					bestMatchIndex = j
+				// 60-second hard timeout — dequeue silently
+				if waitSeconds > 60 {
+					_ = m.queueMgr.Dequeue(ctx, p1.UserID)
+					matchedIndices[i] = true
+					continue
 				}
-			}
 
-			if bestMatchIndex != -1 {
+				// Dynamic Elo Tolerance Expansion
+				// Base: 80 pts, grows 15 pts/sec, capped at 400 pts
+				tolerance := 80.0 + (waitSeconds * 15.0)
+				if tolerance > 400.0 {
+					tolerance = 400.0
+				}
+
+				bestMatchIndex := -1
+				closestDiff := math.MaxFloat64
+
+				for j := i + 1; j < len(candidates); j++ {
+					if matchedIndices[j] {
+						continue
+					}
+					p2 := candidates[j]
+					diff := math.Abs(float64(p1.Rating - p2.Rating))
+					if diff <= tolerance && diff < closestDiff {
+						closestDiff = diff
+						bestMatchIndex = j
+					}
+				}
+
+				if bestMatchIndex == -1 {
+					continue
+				}
+
 				p2 := candidates[bestMatchIndex]
 
-				// Try to acquire distributed locks on both users to prevent race condition
 				locked1, err1 := m.queueMgr.AcquireLock(ctx, p1.UserID, 5*time.Second)
 				locked2, err2 := m.queueMgr.AcquireLock(ctx, p2.UserID, 5*time.Second)
-
 				if !locked1 || !locked2 || err1 != nil || err2 != nil {
-					// Release whichever lock succeeded
 					if locked1 {
 						m.queueMgr.ReleaseLock(ctx, p1.UserID)
 					}
@@ -127,12 +137,10 @@ func (m *MatcherEngine) matchTick(ctx context.Context) {
 					continue
 				}
 
-				// Remove both from queue atomically
 				m.queueMgr.RemoveCandidates(ctx, queueKey, p1, p2)
 				matchedIndices[i] = true
 				matchedIndices[bestMatchIndex] = true
 
-				// Create authoritative battle record in PostgreSQL & Redis
 				examID, mode := parseQueueKey(queueKey)
 				battleID, err := m.createMatch(ctx, examID, mode, p1.UserID, p2.UserID)
 				if err != nil {
@@ -147,13 +155,47 @@ func (m *MatcherEngine) matchTick(ctx context.Context) {
 				m.queueMgr.ReleaseLock(ctx, p2.UserID)
 			}
 		}
+
+		// ── Bot fallback: waiting ≥ 10 s without a real opponent ─────────────
+		for i := 0; i < len(candidates); i++ {
+			if matchedIndices[i] {
+				continue
+			}
+			p1 := candidates[i]
+			waitSeconds := float64(now-p1.EnqueuedAt) / 1000.0
+			if waitSeconds < 10 {
+				continue
+			}
+
+			locked, err := m.queueMgr.AcquireLock(ctx, p1.UserID, 5*time.Second)
+			if !locked || err != nil {
+				continue
+			}
+
+			_ = m.queueMgr.Dequeue(ctx, p1.UserID)
+			matchedIndices[i] = true
+
+			examID, mode := parseQueueKey(queueKey)
+			battleID, err := m.createMatch(ctx, examID, mode, p1.UserID, BotUserID)
+			if err != nil {
+				log.Printf("Failed to spawn bot battle for %s: %v", p1.UserID, err)
+			} else if battleID != nil {
+				m.queueMgr.SetMatchedBattle(ctx, p1.UserID, *battleID, BotUserID)
+				log.Printf("🤖 Bot match: Battle %s — %s (Elo %d) vs Bot", battleID, p1.UserID, p1.Rating)
+				if m.onBotMatch != nil {
+					go m.onBotMatch(*battleID, BotUserID)
+				}
+			}
+
+			m.queueMgr.ReleaseLock(ctx, p1.UserID)
+		}
 	}
 }
 
 func parseQueueKey(queueKey string) (uuid.UUID, string) {
 	// Pattern: matchmaking:{exam_id}:{mode}:{lang}
 	var (
-		prefix string
+		prefix  string
 		examStr string
 		mode    string
 		lang    string
@@ -178,4 +220,3 @@ func ParseQueueParts(key string, prefix, examID, mode, lang *string) (int, error
 	}
 	return curr, nil
 }
-

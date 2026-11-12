@@ -109,6 +109,9 @@ func main() {
 		// 5. Authoritative Battle Engine
 		battleEngine := battle.NewBattleEngine(battleRepo, questionRepo, redisClient, wsHub.BroadcastToBattle)
 
+		// Wire SendToUser so the engine can send direct WS messages (for rematch)
+		battleEngine.SetSendToUser(wsHub.SendToUser)
+
 		// 6. Matchmaking Engine
 		matchCreator := func(ctx context.Context, examID uuid.UUID, mode string, p1, p2 uuid.UUID) (*uuid.UUID, error) {
 			// Fetch current ratings for both players
@@ -124,8 +127,16 @@ func main() {
 			return battleEngine.CreateBattleRoom(ctx, examID, mode, p1, p2, r1, r2)
 		}
 
+		battleEngine.SetCreateMatch(matchCreator)
+
 		queueMgr := matchmaking.NewRedisQueueManager(redisClient)
 		matcherEngine := matchmaking.NewMatcherEngine(queueMgr, matchCreator)
+
+		// Register bot callback: when a player is matched with the bot, start bot auto-play
+		matcherEngine.SetBotMatchCallback(func(battleID, botUserID uuid.UUID) {
+			battleEngine.RunBotPlayer(battleID, botUserID)
+		})
+
 		matcherEngine.Start(context.Background())
 
 		// Free Services: Email OTP & Google Sign-In (Web & Mobile)
@@ -161,6 +172,14 @@ func main() {
 		battleHandler = battle.NewHandler(battleService)
 		leadHandler = leaderboard.NewHandler(leadService)
 		wsHandler = wsDomain.NewHandler(wsHub, jwtManager, battleEngine)
+		wsHandler.SetCreateMatch(matchCreator)
+
+		// Ensure the bot user exists in the DB
+		if err := matchService.EnsureBotUser(context.Background()); err != nil {
+			log.Printf("⚠️  Warning: could not ensure bot user: %v", err)
+		} else {
+			log.Println("✓ Bot user ensured")
+		}
 	}
 
 	// 7. Chi HTTP Router & Global Middleware

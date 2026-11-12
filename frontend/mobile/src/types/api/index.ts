@@ -245,6 +245,10 @@ export interface MatchmakingStatusResponse {
   battleId?: string;
   opponent_id?: string;
   opponentId?: string;
+  opponent_name?: string;
+  opponentName?: string;
+  opponent_rating?: number;
+  opponentRating?: number;
   wsUrl?: string;
   ws_url?: string;
 }
@@ -334,7 +338,31 @@ export type WSServerEvent =
   | 'opponent_progress'
   | 'question_result'
   | 'battle_completed'
-  | 'opponent_disconnected';
+  | 'opponent_disconnected'
+  | 'rematch_requested'
+  | 'rematch_accepted'
+  | 'rematch_declined';
+
+export interface WSRematchRequestedPayload {
+  event_type?: string;
+  battle_id: string;
+  requester_id: string;
+}
+
+export interface WSRematchAcceptedPayload {
+  event_type?: string;
+  old_battle_id?: string;
+  new_battle_id: string;
+  battle_id?: string;
+  exam_id?: string;
+  game_mode?: string;
+}
+
+export interface WSRematchDeclinedPayload {
+  event_type?: string;
+  battle_id: string;
+  declined_by: string;
+}
 
 export interface WSFrame<T = any> {
   type?: string;

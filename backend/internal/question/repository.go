@@ -268,6 +268,31 @@ func (r *pgRepository) GetRandomQuestionsForExam(ctx context.Context, examID uui
 		questions = append(questions, q)
 	}
 
+	// Fallback to any published questions if exam-specific question count is 0
+	if len(questions) == 0 {
+		anyQuery := `
+			SELECT q.id, q.question_text, q.question_type, q.difficulty, q.explanation, q.language, q.status,
+			       2.00, 0.50, ''
+			FROM questions q
+			WHERE q.status = 'PUBLISHED'
+			ORDER BY RANDOM()
+			LIMIT $1
+		`
+		anyRows, err := r.db.Query(ctx, anyQuery, count)
+		if err == nil {
+			for anyRows.Next() {
+				var q QuestionDTO
+				if err := anyRows.Scan(&q.ID, &q.QuestionText, &q.QuestionType, &q.Difficulty, &q.Explanation, &q.Language, &q.Status, &q.Marks, &q.NegativeMarks, &q.SourceYear); err == nil {
+					if !includeCorrect {
+						q.Explanation = nil
+					}
+					questions = append(questions, q)
+				}
+			}
+			anyRows.Close()
+		}
+	}
+
 	// Load options for each question
 	for i := range questions {
 		optRows, err := r.db.Query(ctx, "SELECT id, option_label, option_text, is_correct, sort_order FROM question_options WHERE question_id = $1 ORDER BY sort_order ASC", questions[i].ID)

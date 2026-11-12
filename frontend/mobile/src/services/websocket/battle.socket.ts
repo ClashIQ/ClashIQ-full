@@ -153,6 +153,25 @@ export class BattleSocketService {
     });
   }
 
+  // Rematch controls
+  public requestRematch(battleId?: string): void {
+    const id = battleId || this.battleId;
+    if (!id) return;
+    this.send('request_rematch', { battle_id: id });
+  }
+
+  public acceptRematch(battleId?: string): void {
+    const id = battleId || this.battleId;
+    if (!id) return;
+    this.send('accept_rematch', { battle_id: id });
+  }
+
+  public declineRematch(battleId?: string): void {
+    const id = battleId || this.battleId;
+    if (!id) return;
+    this.send('decline_rematch', { battle_id: id });
+  }
+
   // Subscribe to backend events
   public on<T = any>(event: WSServerEvent | string, callback: EventCallback<T>): () => void {
     if (!this.listeners.has(event)) {

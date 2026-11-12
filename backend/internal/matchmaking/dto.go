@@ -21,10 +21,12 @@ type QueueTicketResponse struct {
 }
 
 type QueueStatusResponse struct {
-	Status      string     `json:"status"` // QUEUED, MATCHED, NOT_QUEUED
-	BattleID    *uuid.UUID `json:"battle_id,omitempty"`
-	OpponentID  *uuid.UUID `json:"opponent_id,omitempty"`
-	WaitSeconds int        `json:"wait_seconds"`
+	Status         string     `json:"status"` // QUEUED, MATCHED, NOT_QUEUED
+	BattleID       *uuid.UUID `json:"battle_id,omitempty"`
+	OpponentID     *uuid.UUID `json:"opponent_id,omitempty"`
+	OpponentName   string     `json:"opponent_name,omitempty"`
+	OpponentRating int        `json:"opponent_rating,omitempty"`
+	WaitSeconds    int        `json:"wait_seconds"`
 }
 
 type CreateChallengeRequest struct {

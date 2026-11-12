@@ -1,16 +1,25 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { StyleSheet, Text, View, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
+import { matchmakingApi } from '@/services/api/matchmaking.api';
+import { API_CONFIG } from '@/constants/config';
 import type { BattleMode } from '@/types/battle.types';
+
+export interface MatchFoundPayload {
+  battleId?: string;
+  opponentName?: string;
+  opponentRating?: number;
+  opponentId?: string;
+}
 
 interface MatchmakingViewProps {
   mode: BattleMode;
   examName: string;
   onCancel: () => void;
-  onOpponentFound: () => void;
+  onOpponentFound: (matchData?: MatchFoundPayload) => void;
 }
 
 export const MatchmakingView: React.FC<MatchmakingViewProps> = ({
@@ -20,25 +29,74 @@ export const MatchmakingView: React.FC<MatchmakingViewProps> = ({
   onOpponentFound,
 }) => {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const matchedRef = useRef(false);
 
   const isClassic = mode === 'classic';
   const modeTitle = isClassic ? 'Classic Duel (10 Qs)' : 'Quick Duel (5 Qs)';
   const accentColor = isClassic ? Colors.accent.purple : Colors.accent.blue;
 
   useEffect(() => {
+    matchedRef.current = false;
+
     // 1. Ticking elapsed timer
     const timerInterval = setInterval(() => {
       setElapsedSeconds((prev) => prev + 1);
     }, 1000);
 
-    // 2. Simulated matchmaking trigger after 2.8 seconds
-    const matchTimer = setTimeout(() => {
-      onOpponentFound();
-    }, 2800);
+    // 2. Real backend polling
+    let pollInterval: ReturnType<typeof setInterval> | null = null;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+    if (!API_CONFIG.USE_MOCK) {
+      pollInterval = setInterval(async () => {
+        if (matchedRef.current) return;
+        try {
+          const statusRes = await matchmakingApi.getStatus();
+          const isMatched =
+            statusRes?.status?.toUpperCase() === 'MATCHED' &&
+            Boolean(statusRes?.battle_id || statusRes?.battleId);
+
+          if (isMatched && !matchedRef.current) {
+            matchedRef.current = true;
+            if (pollInterval) clearInterval(pollInterval);
+            if (fallbackTimer) clearTimeout(fallbackTimer);
+            onOpponentFound({
+              battleId: statusRes.battle_id || statusRes.battleId,
+              opponentName: statusRes.opponent_name || statusRes.opponentName,
+              opponentRating: statusRes.opponent_rating || statusRes.opponentRating,
+              opponentId: statusRes.opponent_id || statusRes.opponentId,
+            });
+          }
+        } catch {
+          // Keep polling or let timeout handle
+        }
+      }, 1200);
+
+      // 12s safety timeout: if backend is unreachable or doesn't match, fallback to local bot match
+      fallbackTimer = setTimeout(() => {
+        if (!matchedRef.current) {
+          matchedRef.current = true;
+          if (pollInterval) clearInterval(pollInterval);
+          onOpponentFound({
+            opponentName: 'ClashIQ Bot',
+            opponentRating: 1250,
+          });
+        }
+      }, 12000);
+    } else {
+      // Mock simulation mode: triggers in 3s
+      fallbackTimer = setTimeout(() => {
+        if (!matchedRef.current) {
+          matchedRef.current = true;
+          onOpponentFound();
+        }
+      }, 3000);
+    }
 
     return () => {
       clearInterval(timerInterval);
-      clearTimeout(matchTimer);
+      if (pollInterval) clearInterval(pollInterval);
+      if (fallbackTimer) clearTimeout(fallbackTimer);
     };
   }, [onOpponentFound]);
 
@@ -80,11 +138,11 @@ export const MatchmakingView: React.FC<MatchmakingViewProps> = ({
         </View>
       </View>
 
-      {/* Simulated matchmaking disclaimer */}
+      {/* Real matchmaking guarantee banner */}
       <View style={styles.noticeBox}>
-        <Ionicons name="information-circle-outline" size={16} color={Colors.text.muted} />
+        <Ionicons name="shield-checkmark-outline" size={16} color={Colors.accent.blue} />
         <Text style={styles.noticeText}>
-          Simulation Mode: Simulating real-time matchmaking queue. Will connect to Go WebSocket in Phase 12.
+          Live Matchmaking: If no live aspirant matches within 10 seconds, you will automatically battle ClashIQ AI Bot.
         </Text>
       </View>
 
@@ -192,12 +250,12 @@ const styles = StyleSheet.create({
   },
   noticeText: {
     ...Typography.caption,
-    color: Colors.text.muted,
+    color: Colors.text.secondary,
     fontSize: 11,
     flex: 1,
+    lineHeight: 16,
   },
   footer: {
     width: '100%',
   },
 });
-

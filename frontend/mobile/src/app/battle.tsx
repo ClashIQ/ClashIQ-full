@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { StyleSheet, SafeAreaView, Alert } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Colors } from '@/constants/theme';
-import { MatchmakingView } from '@/components/battle/MatchmakingView';
+import { MatchmakingView, type MatchFoundPayload } from '@/components/battle/MatchmakingView';
 import { OpponentFoundView } from '@/components/battle/OpponentFoundView';
 import { LiveBattleArena } from '@/components/battle/LiveBattleArena';
 import { BattleResultsView } from '@/components/battle/BattleResultsView';
@@ -51,6 +51,9 @@ export default function BattleScreen() {
     rating: user?.rating || MOCK_CURRENT_USER.rating,
   };
 
+  // Active battle tracking
+  const [currentBattleId, setCurrentBattleId] = useState<string | null>(params.battleId || null);
+
   // Opponent setup
   const [opponent, setOpponent] = useState<BattlePlayer>(() => {
     if (params.opponentName) {
@@ -74,51 +77,53 @@ export default function BattleScreen() {
   // Live queue ticket id
   const [ticketId, setTicketId] = useState<string | null>(null);
 
-  // 1. Join matchmaking queue or connect friend battle if real backend enabled
-  useEffect(() => {
-    let isCancelled = false;
+  // Function to initiate queue join
+  const joinLiveQueue = useCallback(async () => {
+    if (API_CONFIG.USE_MOCK) return;
 
-    async function initBattleConnection() {
-      if (API_CONFIG.USE_MOCK) return;
-
-      if (battleType === 'friend' && params.battleId) {
-        try {
-          await battleSocket.connect(params.battleId);
-        } catch {
-          // Socket connection error handled in service
-        }
-        return;
+    if (battleType === 'friend' && params.battleId) {
+      try {
+        await battleSocket.connect(params.battleId);
+      } catch {
+        // Socket connection error handled in service
       }
-
-      if (battleType === 'matchmaking') {
-        try {
-          const gameMode = battleMode === 'classic' ? 'CLASSIC_DUEL' : 'QUICK_DUEL';
-          const queueRes = await matchmakingApi.joinQueue({
-            game_mode: gameMode,
-          });
-
-          if (!isCancelled && queueRes) {
-            setTicketId(queueRes.ticketId || queueRes.ticket_id || null);
-
-            if ((queueRes.status === 'matched' || queueRes.status === 'MATCHED') && (queueRes.battleId || queueRes.battle_id)) {
-              const bId = queueRes.battleId || queueRes.battle_id!;
-              await battleSocket.connect(bId, queueRes.wsUrl);
-              setStage('opponent_found');
-            }
-          }
-        } catch {
-          // Fallback to client simulation if queue endpoint is not running
-        }
-      }
+      return;
     }
 
-    initBattleConnection();
+    if (battleType === 'matchmaking') {
+      try {
+        const gameMode = battleMode === 'classic' ? 'CLASSIC_DUEL' : 'QUICK_DUEL';
+        const queueRes = await matchmakingApi.joinQueue({
+          game_mode: gameMode,
+        });
+
+        if (queueRes) {
+          setTicketId(queueRes.ticketId || queueRes.ticket_id || null);
+
+          if (
+            (queueRes.status === 'matched' || queueRes.status === 'MATCHED') &&
+            (queueRes.battleId || queueRes.battle_id)
+          ) {
+            const bId = queueRes.battleId || queueRes.battle_id!;
+            setCurrentBattleId(bId);
+            await battleSocket.connect(bId, queueRes.wsUrl);
+            setStage('opponent_found');
+          }
+        }
+      } catch {
+        // Fallback handled gracefully
+      }
+    }
+  }, [battleMode, battleType, params.battleId]);
+
+  // 1. Initial queue join
+  useEffect(() => {
+    joinLiveQueue();
 
     return () => {
-      isCancelled = true;
       battleSocket.disconnect();
     };
-  }, [activeExamId, battleMode, battleType, params.battleId]);
+  }, [joinLiveQueue]);
 
   const questions = getBattleQuestions(battleMode);
 
@@ -135,10 +140,27 @@ export default function BattleScreen() {
     router.replace('/(tabs)' as any);
   };
 
-  // Opponent found
-  const handleMatchFound = () => {
-    const opp = getRandomOpponent();
-    setOpponent(opp);
+  // Opponent found handler (from polling or fallback)
+  const handleMatchFound = async (matchData?: MatchFoundPayload) => {
+    if (matchData?.battleId) {
+      setCurrentBattleId(matchData.battleId);
+      if (matchData.opponentName) {
+        setOpponent({
+          id: matchData.opponentId || 'u-opp',
+          name: matchData.opponentName,
+          avatarInitials: matchData.opponentName.substring(0, 2).toUpperCase(),
+          rating: matchData.opponentRating || 1200,
+        });
+      }
+      try {
+        await battleSocket.connect(matchData.battleId);
+      } catch {
+        // Socket connection error handled in service
+      }
+    } else {
+      const opp = getRandomOpponent();
+      setOpponent(opp);
+    }
     setStage('opponent_found');
   };
 
@@ -175,11 +197,24 @@ export default function BattleScreen() {
     );
   };
 
+  // Rematch accepted -> jump straight into the new battle!
+  const handleRematchAccepted = async (newBattleId: string) => {
+    setCurrentBattleId(newBattleId);
+    setSessionResult(null);
+    try {
+      await battleSocket.connect(newBattleId);
+    } catch {
+      // Handled
+    }
+    setStage('opponent_found');
+  };
+
   // Play Again -> restart queue or duel
   const handlePlayAgain = () => {
     setSessionResult(null);
     if (battleType === 'matchmaking') {
       setStage('matchmaking');
+      joinLiveQueue();
     } else {
       setStage('opponent_found');
     }
@@ -223,6 +258,8 @@ export default function BattleScreen() {
           player={currentPlayer}
           opponent={opponent}
           result={sessionResult}
+          battleId={currentBattleId}
+          onRematchAccepted={handleRematchAccepted}
           onPlayAgain={handlePlayAgain}
           onReturnHome={() => {
             battleSocket.disconnect();

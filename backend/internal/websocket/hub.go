@@ -158,3 +158,30 @@ func (h *Hub) JoinBattleRoom(userID, battleID uuid.UUID) {
 	log.Printf("User %s joined WebSocket battle room %s", userID, battleID)
 }
 
+// SendToUser delivers a direct WS message to a single connected user.
+func (h *Hub) SendToUser(userID uuid.UUID, eventType string, payload interface{}) {
+	env := EventEnvelope{
+		EventID:   uuid.New().String(),
+		EventType: eventType,
+		Payload:   payload,
+	}
+
+	data, err := json.Marshal(env)
+	if err != nil {
+		return
+	}
+
+	h.mu.RLock()
+	client, ok := h.clients[userID]
+	h.mu.RUnlock()
+
+	if !ok {
+		return
+	}
+
+	select {
+	case client.send <- data:
+	default:
+	}
+}
+

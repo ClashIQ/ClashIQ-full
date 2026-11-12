@@ -1,20 +1,28 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   StyleSheet,
   Text,
   View,
   ScrollView,
+  Modal,
+  ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
+import { battleSocket } from '@/services/websocket/battle.socket';
+import { API_CONFIG } from '@/constants/config';
 import type { BattlePlayer, BattleSessionResult } from '@/types/battle.types';
+import type { WSRematchRequestedPayload, WSRematchAcceptedPayload, WSRematchDeclinedPayload } from '@/types/api';
 
 interface BattleResultsViewProps {
   player: BattlePlayer;
   opponent: BattlePlayer;
   result: BattleSessionResult;
+  battleId?: string | null;
+  onRematchAccepted?: (newBattleId: string) => void;
   onPlayAgain: () => void;
   onReturnHome: () => void;
 }
@@ -23,9 +31,15 @@ export const BattleResultsView: React.FC<BattleResultsViewProps> = ({
   player,
   opponent,
   result,
+  battleId,
+  onRematchAccepted,
   onPlayAgain,
   onReturnHome,
 }) => {
+  const [rematchRequestedByMe, setRematchRequestedByMe] = useState(false);
+  const [incomingRematchVisible, setIncomingRematchVisible] = useState(false);
+  const [rematchStatusNotice, setRematchStatusNotice] = useState<string | null>(null);
+
   const isVictory = result.winner === 'player';
   const isDraw = result.winner === 'draw';
 
@@ -47,11 +61,104 @@ export const BattleResultsView: React.FC<BattleResultsViewProps> = ({
     ? Colors.status.warning
     : Colors.status.error;
 
+  // Listen for WebSocket rematch events
+  useEffect(() => {
+    const unsubRequested = battleSocket.on<WSRematchRequestedPayload>('rematch_requested', (payload) => {
+      // If I already requested rematch, auto-accept immediately so both players start instantly!
+      if (rematchRequestedByMe) {
+        if (battleId) {
+          battleSocket.acceptRematch(battleId);
+        }
+      } else {
+        // Show pop-up to this player
+        setIncomingRematchVisible(true);
+      }
+    });
+
+    const unsubAccepted = battleSocket.on<WSRematchAcceptedPayload>('rematch_accepted', (payload) => {
+      setIncomingRematchVisible(false);
+      setRematchRequestedByMe(false);
+      const newId = payload.new_battle_id || payload.battle_id;
+      if (newId && onRematchAccepted) {
+        onRematchAccepted(newId);
+      } else {
+        onPlayAgain();
+      }
+    });
+
+    const unsubDeclined = battleSocket.on<WSRematchDeclinedPayload>('rematch_declined', () => {
+      setRematchRequestedByMe(false);
+      setIncomingRematchVisible(false);
+      setRematchStatusNotice(`${opponent.name} declined the rematch.`);
+      setTimeout(() => setRematchStatusNotice(null), 4000);
+    });
+
+    return () => {
+      unsubRequested();
+      unsubAccepted();
+      unsubDeclined();
+    };
+  }, [battleId, rematchRequestedByMe, opponent.name, onRematchAccepted, onPlayAgain]);
+
+  // Handle tap on Rematch button
+  const handleRematchPress = () => {
+    setRematchRequestedByMe(true);
+    setRematchStatusNotice('Rematch requested! Waiting for opponent...');
+
+    if (!API_CONFIG.USE_MOCK && battleId) {
+      battleSocket.requestRematch(battleId);
+    } else {
+      // Mock mode fallback: simulate opponent accepting after 1.2s
+      setTimeout(() => {
+        setRematchRequestedByMe(false);
+        if (onRematchAccepted) {
+          onRematchAccepted('mock-rematch-' + Date.now());
+        } else {
+          onPlayAgain();
+        }
+      }, 1200);
+    }
+  };
+
+  // Handle accepting the pop-up
+  const handleAcceptRematch = () => {
+    setIncomingRematchVisible(false);
+    if (!API_CONFIG.USE_MOCK && battleId) {
+      battleSocket.acceptRematch(battleId);
+    } else {
+      if (onRematchAccepted) {
+        onRematchAccepted('mock-rematch-' + Date.now());
+      } else {
+        onPlayAgain();
+      }
+    }
+  };
+
+  // Handle declining the pop-up
+  const handleDeclineRematch = () => {
+    setIncomingRematchVisible(false);
+    if (!API_CONFIG.USE_MOCK && battleId) {
+      battleSocket.declineRematch(battleId);
+    }
+  };
+
   return (
     <ScrollView
       contentContainerStyle={styles.container}
       showsVerticalScrollIndicator={false}
     >
+      {/* Rematch Status Toast Notice */}
+      {rematchStatusNotice && (
+        <View style={styles.rematchBanner}>
+          {rematchRequestedByMe ? (
+            <ActivityIndicator size="small" color={Colors.accent.blue} />
+          ) : (
+            <Ionicons name="information-circle-outline" size={16} color={Colors.text.primary} />
+          )}
+          <Text style={styles.rematchBannerText}>{rematchStatusNotice}</Text>
+        </View>
+      )}
+
       {/* Outcome Hero Card */}
       <View style={[styles.heroCard, { borderColor: bannerColor }]}>
         <View style={[styles.iconCircle, { backgroundColor: 'rgba(255, 255, 255, 0.05)' }]}>
@@ -158,20 +265,75 @@ export const BattleResultsView: React.FC<BattleResultsViewProps> = ({
       {/* Action Buttons */}
       <View style={styles.actions}>
         <Button
-          title="Play Another Duel"
-          onPress={onPlayAgain}
+          title={rematchRequestedByMe ? "Waiting for Opponent..." : "Request Rematch ⚔️"}
+          onPress={handleRematchPress}
+          disabled={rematchRequestedByMe}
           variant="primary"
           size="lg"
-          icon={<Ionicons name="refresh" size={18} color="#FFFFFF" />}
+          icon={
+            rematchRequestedByMe ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Ionicons name="refresh" size={18} color="#FFFFFF" />
+            )
+          }
+        />
+
+        <Button
+          title="Find New Match"
+          onPress={onPlayAgain}
+          variant="secondary"
+          size="md"
+          icon={<Ionicons name="search-outline" size={16} color={Colors.text.primary} />}
         />
 
         <Button
           title="Return to Dashboard"
           onPress={onReturnHome}
-          variant="secondary"
-          size="md"
+          variant="ghost"
+          size="sm"
         />
       </View>
+
+      {/* Incoming Rematch Request Pop-Up Modal */}
+      <Modal
+        visible={incomingRematchVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={handleDeclineRematch}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalIconCircle}>
+              <Ionicons name="refresh" size={32} color={Colors.accent.blue} />
+            </View>
+
+            <Text style={styles.modalTitle}>Rematch Challenge!</Text>
+            <Text style={styles.modalSubtitle}>
+              <Text style={{ fontWeight: '700', color: Colors.text.primary }}>{opponent.name}</Text> wants an instant rematch! Do you accept?
+            </Text>
+
+            <View style={styles.modalButtonsRow}>
+              <View style={{ flex: 1 }}>
+                <Button
+                  title="Decline"
+                  onPress={handleDeclineRematch}
+                  variant="secondary"
+                  size="md"
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button
+                  title="Accept Rematch ⚔️"
+                  onPress={handleAcceptRematch}
+                  variant="primary"
+                  size="md"
+                />
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <View style={{ height: Spacing[6] }} />
     </ScrollView>
@@ -184,6 +346,23 @@ const styles = StyleSheet.create({
     paddingTop: Spacing[4],
     paddingBottom: Spacing[8],
     gap: Spacing[4],
+  },
+  rematchBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing[2],
+    backgroundColor: Colors.background.secondary,
+    paddingVertical: Spacing[3],
+    paddingHorizontal: Spacing[4],
+    borderRadius: Radius.lg,
+    borderWidth: 1.5,
+    borderColor: Colors.accent.blue,
+  },
+  rematchBannerText: {
+    ...Typography.body,
+    color: Colors.text.primary,
+    fontWeight: '600',
+    flex: 1,
   },
   heroCard: {
     backgroundColor: Colors.background.secondary,
@@ -319,5 +498,48 @@ const styles = StyleSheet.create({
   actions: {
     gap: Spacing[3],
   },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(5, 8, 16, 0.85)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing[4],
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 380,
+    backgroundColor: Colors.background.secondary,
+    borderRadius: Radius.xl,
+    padding: Spacing[5],
+    alignItems: 'center',
+    gap: Spacing[3],
+    borderWidth: 1.5,
+    borderColor: Colors.accent.blue,
+    elevation: 10,
+  },
+  modalIconCircle: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: 'rgba(59, 130, 246, 0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalTitle: {
+    ...Typography.h2,
+    color: Colors.text.primary,
+    textAlign: 'center',
+  },
+  modalSubtitle: {
+    ...Typography.body,
+    color: Colors.text.secondary,
+    textAlign: 'center',
+    lineHeight: 22,
+  },
+  modalButtonsRow: {
+    flexDirection: 'row',
+    gap: Spacing[3],
+    width: '100%',
+    marginTop: Spacing[2],
+  },
 });
-

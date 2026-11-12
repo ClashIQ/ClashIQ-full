@@ -27,6 +27,7 @@ type Service interface {
 	JoinChallenge(ctx context.Context, userID uuid.UUID, req JoinChallengeRequest) (*uuid.UUID, error)
 	GetChallenge(ctx context.Context, challengeID uuid.UUID) (*ChallengeResponse, error)
 	GetChallengeByCode(ctx context.Context, code string) (*ChallengeResponse, error)
+	EnsureBotUser(ctx context.Context) error
 }
 
 type matchmakingService struct {
@@ -98,10 +99,21 @@ func (s *matchmakingService) GetQueueStatus(ctx context.Context, userID uuid.UUI
 	// Check if already matched
 	battleID, oppID, err := s.queueMgr.CheckMatchedBattle(ctx, userID)
 	if err == nil && battleID != nil {
+		oppName := "Opponent"
+		oppRating := 1200
+		if oppID != nil {
+			_ = s.db.QueryRow(ctx, "SELECT name FROM users WHERE id = $1", *oppID).Scan(&oppName)
+			_ = s.db.QueryRow(ctx, "SELECT rating FROM user_ratings WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 1", *oppID).Scan(&oppRating)
+			if oppRating == 0 {
+				oppRating = 1200
+			}
+		}
 		return &QueueStatusResponse{
-			Status:     "MATCHED",
-			BattleID:   battleID,
-			OpponentID: oppID,
+			Status:         "MATCHED",
+			BattleID:       battleID,
+			OpponentID:     oppID,
+			OpponentName:   oppName,
+			OpponentRating: oppRating,
 		}, nil
 	}
 
@@ -299,4 +311,15 @@ func (s *matchmakingService) GetChallengeByCode(ctx context.Context, code string
 	return &res, nil
 }
 
+// EnsureBotUser upserts the bot dummy user into the database so bot matches work.
+func (s *matchmakingService) EnsureBotUser(ctx context.Context) error {
+	botID := BotUserID
+	query := `
+		INSERT INTO users (id, name, email, password_hash, role, preferred_language, is_active, is_email_verified)
+		VALUES ($1, 'ClashIQ Bot', 'bot@clashiq.internal', '$2a$10$placeholder', 'bot', 'en', true, true)
+		ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name
+	`
+	_, err := s.db.Exec(ctx, query, botID)
+	return err
+}
 

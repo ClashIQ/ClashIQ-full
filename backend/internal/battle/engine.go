@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand"
 	"sync"
 	"time"
 
@@ -15,9 +16,18 @@ import (
 var (
 	ErrNotYourTurn     = errors.New("answer already submitted for this question")
 	ErrDeadlineExpired = errors.New("answer deadline has expired")
+	ErrBattleComplete  = errors.New("battle is already complete")
 )
 
+// BotUserID is the well-known UUID for the ClashIQ bot dummy player.
+var BotUserID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
+
 type EventBroadcaster func(battleID uuid.UUID, eventType string, payload interface{})
+
+// SendToUserFunc sends a direct message to a single user (not broadcast).
+type SendToUserFunc func(userID uuid.UUID, eventType string, payload interface{})
+
+type CreateMatchFunc func(ctx context.Context, examID uuid.UUID, mode string, p1, p2 uuid.UUID) (*uuid.UUID, error)
 
 type PlayerState struct {
 	UserID         uuid.UUID
@@ -50,14 +60,24 @@ type ActiveBattleRoom struct {
 	cancelTimer context.CancelFunc
 }
 
+// rematchState tracks per-battle rematch requests.
+type rematchState struct {
+	requestedBy map[uuid.UUID]bool // userID -> requested
+}
+
 type BattleEngine struct {
 	repo         Repository
 	questionRepo question.Repository
 	redisClient  *goredis.Client
 	broadcast    EventBroadcaster
+	sendToUser   SendToUserFunc
+	createMatch  CreateMatchFunc
 
 	roomsMu sync.RWMutex
 	rooms   map[uuid.UUID]*ActiveBattleRoom
+
+	rematchMu sync.Mutex
+	rematch   map[uuid.UUID]*rematchState // battleID -> state
 }
 
 func NewBattleEngine(repo Repository, questionRepo question.Repository, redisClient *goredis.Client, broadcast EventBroadcaster) *BattleEngine {
@@ -67,7 +87,17 @@ func NewBattleEngine(repo Repository, questionRepo question.Repository, redisCli
 		redisClient:  redisClient,
 		broadcast:    broadcast,
 		rooms:        make(map[uuid.UUID]*ActiveBattleRoom),
+		rematch:      make(map[uuid.UUID]*rematchState),
 	}
+}
+
+// SetSendToUser registers the function used to send direct messages to a user.
+func (e *BattleEngine) SetSendToUser(fn SendToUserFunc) {
+	e.sendToUser = fn
+}
+
+func (e *BattleEngine) SetCreateMatch(fn CreateMatchFunc) {
+	e.createMatch = fn
 }
 
 func (e *BattleEngine) CreateBattleRoom(ctx context.Context, examID uuid.UUID, mode string, p1ID, p2ID uuid.UUID, p1Rating, p2Rating int) (*uuid.UUID, error) {
@@ -471,3 +501,242 @@ func (e *BattleEngine) completeBattle(ctx context.Context, battleID uuid.UUID) {
 	e.broadcast(battleID, "battle_completed", payload)
 }
 
+
+// ─── Bot Player ──────────────────────────────────────────────────────────────
+
+// RunBotPlayer starts a goroutine that plays automatically for the bot user in
+// the given battle. The bot marks itself ready immediately, then auto-answers
+// each question after a random delay (3-8 seconds).
+func (e *BattleEngine) RunBotPlayer(battleID, botUserID uuid.UUID) {
+	// Mark bot ready after a short natural delay
+	time.AfterFunc(1*time.Second, func() {
+		ctx := context.Background()
+		_ = e.MarkPlayerReady(ctx, battleID, botUserID)
+	})
+
+	// Subscribe to question events on this room
+	go e.botAnswerLoop(battleID, botUserID)
+}
+
+func (e *BattleEngine) botAnswerLoop(battleID, botUserID uuid.UUID) {
+	// Poll the room every 500ms, detect when a new question arrives and auto-answer
+	var lastQIndex = -1
+
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+
+	for range ticker.C {
+		e.roomsMu.RLock()
+		room, exists := e.rooms[battleID]
+		e.roomsMu.RUnlock()
+
+		if !exists {
+			return // Battle over, room removed
+		}
+
+		room.mu.RLock()
+		currentIdx := room.CurrentQIndex
+		status := room.Status
+		hasAnswered := false
+		if room.P1.UserID == botUserID {
+			hasAnswered = room.P1.HasAnsweredQ
+		} else if room.P2.UserID == botUserID {
+			hasAnswered = room.P2.HasAnsweredQ
+		}
+		var currentQ *question.QuestionDTO
+		if currentIdx >= 0 && currentIdx < len(room.Questions) {
+			q := room.Questions[currentIdx]
+			currentQ = &q
+		}
+		room.mu.RUnlock()
+
+		if status == "COMPLETED" {
+			return
+		}
+
+		// New question appeared that the bot hasn't answered yet
+		if currentIdx > lastQIndex && currentQ != nil && !hasAnswered {
+			lastQIndex = currentIdx
+
+			// Pick a random option — bot answers correctly ~60% of the time
+			q := *currentQ
+			var chosenOptID *uuid.UUID
+			var correctOptID uuid.UUID
+			for _, o := range q.Options {
+				if o.IsCorrect {
+					correctOptID = o.ID
+				}
+			}
+
+			// 60% chance of picking the correct answer
+			if rand.Float64() < 0.60 {
+				chosenOptID = &correctOptID
+			} else {
+				// Pick a random wrong option
+				for _, o := range q.Options {
+					if o.ID != correctOptID {
+						id := o.ID
+						chosenOptID = &id
+						break
+					}
+				}
+			}
+
+			// Random answer delay 2–6 seconds
+			delay := time.Duration(2000+rand.Intn(4000)) * time.Millisecond
+
+			capturedBattleID := battleID
+			capturedBotUserID := botUserID
+			capturedQID := q.ID
+			capturedOptID := chosenOptID
+
+			time.AfterFunc(delay, func() {
+				sub := AnswerSubmission{
+					QuestionID:       capturedQID,
+					SelectedOptionID: capturedOptID,
+					ClientTimestamp:  time.Now(),
+					ResponseTimeMS:   int(delay.Milliseconds()),
+				}
+				ctx := context.Background()
+				_ = e.SubmitAnswer(ctx, capturedBattleID, capturedBotUserID, sub)
+			})
+		}
+	}
+}
+
+// ─── Rematch System ───────────────────────────────────────────────────────────
+
+// RequestRematch is called when a player requests a rematch after a completed battle.
+// It notifies the opponent via a direct WS message.
+func (e *BattleEngine) RequestRematch(ctx context.Context, battleID, requesterID uuid.UUID) error {
+	// Look up the battle from the repository to get both player IDs & metadata
+	record, err := e.repo.GetBattleDetails(ctx, battleID)
+	if err != nil {
+		return err
+	}
+
+	e.rematchMu.Lock()
+	state, ok := e.rematch[battleID]
+	if !ok {
+		state = &rematchState{requestedBy: make(map[uuid.UUID]bool)}
+		e.rematch[battleID] = state
+	}
+	state.requestedBy[requesterID] = true
+	e.rematchMu.Unlock()
+
+	// Notify the opponent
+	opponentID := record.PlayerTwoID
+	if record.PlayerTwoID == requesterID {
+		opponentID = record.PlayerOneID
+	}
+
+	if e.sendToUser != nil {
+		e.sendToUser(opponentID, "rematch_requested", map[string]interface{}{
+			"battle_id":    battleID,
+			"requester_id": requesterID,
+		})
+	}
+
+	if opponentID == BotUserID {
+		time.AfterFunc(800*time.Millisecond, func() {
+			if e.createMatch != nil {
+				_, _ = e.AcceptRematch(context.Background(), battleID, BotUserID, e.createMatch)
+			}
+		})
+	}
+	return nil
+}
+
+// AcceptRematch is called when a player accepts the rematch. If the other player
+// already requested rematch, a new battle is created immediately.
+func (e *BattleEngine) AcceptRematch(ctx context.Context, battleID, accepterID uuid.UUID, createMatch func(ctx context.Context, examID uuid.UUID, mode string, p1, p2 uuid.UUID) (*uuid.UUID, error)) (*uuid.UUID, error) {
+	record, err := e.repo.GetBattleDetails(ctx, battleID)
+	if err != nil {
+		return nil, err
+	}
+
+	e.rematchMu.Lock()
+	state, ok := e.rematch[battleID]
+	if !ok {
+		state = &rematchState{requestedBy: make(map[uuid.UUID]bool)}
+		e.rematch[battleID] = state
+	}
+	state.requestedBy[accepterID] = true
+
+	// Check if both players have requested / accepted
+	bothReady := state.requestedBy[record.PlayerOneID] && state.requestedBy[record.PlayerTwoID]
+	if bothReady {
+		delete(e.rematch, battleID)
+	}
+	e.rematchMu.Unlock()
+
+	if !bothReady {
+		// Notify the other player that this player accepted
+		opponentID := record.PlayerTwoID
+		if record.PlayerTwoID == accepterID {
+			opponentID = record.PlayerOneID
+		}
+		if e.sendToUser != nil {
+			e.sendToUser(opponentID, "rematch_requested", map[string]interface{}{
+				"battle_id":    battleID,
+				"requester_id": accepterID,
+			})
+		}
+		return nil, nil
+	}
+
+	// Both players are ready — spawn new battle
+	newBattleID, err := createMatch(ctx, record.ExamID, record.GameMode, record.PlayerOneID, record.PlayerTwoID)
+	if err == nil && newBattleID != nil && (record.PlayerOneID == BotUserID || record.PlayerTwoID == BotUserID) {
+		go e.RunBotPlayer(*newBattleID, BotUserID)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	// Notify both players with the new battle ID
+	e.broadcast(*newBattleID, "rematch_accepted", map[string]interface{}{
+		"old_battle_id": battleID,
+		"new_battle_id": newBattleID,
+		"exam_id":       record.ExamID,
+		"game_mode":     record.GameMode,
+	})
+
+	// Also send to individual users since they may not be in the new room yet
+	if e.sendToUser != nil {
+		e.sendToUser(record.PlayerOneID, "rematch_accepted", map[string]interface{}{
+			"old_battle_id": battleID,
+			"new_battle_id": newBattleID,
+		})
+		e.sendToUser(record.PlayerTwoID, "rematch_accepted", map[string]interface{}{
+			"old_battle_id": battleID,
+			"new_battle_id": newBattleID,
+		})
+	}
+
+	return newBattleID, nil
+}
+
+// DeclineRematch notifies the requesting player that the rematch was declined.
+func (e *BattleEngine) DeclineRematch(ctx context.Context, battleID, declinerID uuid.UUID) {
+	record, err := e.repo.GetBattleDetails(ctx, battleID)
+	if err != nil {
+		return
+	}
+
+	e.rematchMu.Lock()
+	delete(e.rematch, battleID)
+	e.rematchMu.Unlock()
+
+	opponentID := record.PlayerTwoID
+	if record.PlayerTwoID == declinerID {
+		opponentID = record.PlayerOneID
+	}
+
+	if e.sendToUser != nil {
+		e.sendToUser(opponentID, "rematch_declined", map[string]interface{}{
+			"battle_id":  battleID,
+			"declined_by": declinerID,
+		})
+	}
+}
