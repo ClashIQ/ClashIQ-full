@@ -51,6 +51,16 @@ export class BattleSocketService {
     await this.initSocket(customWsUrl);
   }
 
+  public async switchBattle(battleId: string): Promise<void> {
+    if (this.ws?.readyState !== WebSocket.OPEN) {
+      await this.connect(battleId);
+      return;
+    }
+    this.battleId = battleId;
+    this.readyBattleId = null;
+    this.send('join_battle', { battle_id: battleId });
+  }
+
   private async initSocket(customWsUrl?: string): Promise<void> {
     if (this.ws) {
       this.cleanup();

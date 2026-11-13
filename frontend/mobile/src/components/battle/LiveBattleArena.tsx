@@ -63,7 +63,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
 
   const autoNextTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const isSocketConnected = !API_CONFIG.USE_MOCK && !!battleSocket.getBattleId();
+  const isLiveBattle = !API_CONFIG.USE_MOCK;
 
   // Real server-provided question override
   const [serverQuestion, setServerQuestion] = useState<BattleQuestion | null>(null);
@@ -75,7 +75,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
 
   // Authoritative WebSocket Event Subscriptions
   useEffect(() => {
-    if (!isSocketConnected) return;
+    if (!isLiveBattle) return;
 
     const unsubQuestion = battleSocket.on<WSQuestionPayload>('question_received', (payload) => {
       const qId = payload.id || payload.question_id || payload.questionId || '';
@@ -100,6 +100,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
         explanation: '',
       });
       setServerDeadline(deadlineEpoch);
+      setTimeLeft(Math.max(0, Math.ceil((deadlineEpoch - battleSocket.getServerNowEpochMs()) / 1000)));
       setSelectedOptionId(null);
       setIsAnswerLocked(false);
       setIsTimerExpired(false);
@@ -152,7 +153,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
       else if (winnerId) winner = 'opponent';
       else if (payload.is_draw) winner = 'draw';
 
-      const isP1 = player.id !== opponent.id;
+      const isP1 = payload.p1_user_id === player.id;
       const finalUserScore = payload.userScore ?? (isP1 ? payload.p1_final_score : payload.p2_final_score) ?? 0;
       const finalOppScore = payload.opponentScore ?? (isP1 ? payload.p2_final_score : payload.p1_final_score) ?? 0;
       const ratingChange = payload.ratingChange ?? (isP1 ? payload.p1_rating_change : payload.p2_rating_change) ?? 0;
@@ -163,10 +164,10 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
         winner,
         playerScore: finalUserScore,
         opponentScore: finalOppScore,
-        playerCorrectAnswers: playerCorrectCount,
-        opponentCorrectAnswers: opponentCorrectCount,
-        playerAvgSpeedSeconds: 4.5,
-        opponentAvgSpeedSeconds: 5.2,
+        playerCorrectAnswers: isP1 ? payload.p1_correct_count : payload.p2_correct_count,
+        opponentCorrectAnswers: isP1 ? payload.p2_correct_count : payload.p1_correct_count,
+        playerAvgSpeedSeconds: isP1 ? payload.p1_avg_seconds : payload.p2_avg_seconds,
+        opponentAvgSpeedSeconds: isP1 ? payload.p2_avg_seconds : payload.p1_avg_seconds,
         xpEarned,
         ratingChange,
         newRating,
@@ -179,11 +180,11 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
       unsubResult();
       unsubCompleted();
     };
-  }, [isSocketConnected, currentQuestion, player.id, player.rating, opponent.id, playerCorrectCount, opponentCorrectCount, onFinish]);
+  }, [isLiveBattle, currentQuestion, player.id, player.rating, onFinish]);
 
   // Register the arena listeners above before readiness can trigger a question.
   useEffect(() => {
-    if (!isSocketConnected) return;
+    if (!isLiveBattle) return;
     const battleId = battleSocket.getBattleId();
     const unsubscribe = battleSocket.on<{ battle_id: string }>('battle_unavailable', (event) => {
       if (event.battle_id === battleId) {
@@ -192,10 +193,10 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
     });
     battleSocket.sendPlayerReady();
     return unsubscribe;
-  }, [isSocketConnected]);
+  }, [isLiveBattle]);
 
   useEffect(() => {
-    if (!isSocketConnected || serverQuestion || startupError) return;
+    if (!isLiveBattle || serverQuestion || startupError) return;
     const timeout = setTimeout(() => {
       const status = battleSocket.getStatus();
       console.warn('[battle] First question timed out', battleSocket.getBattleId(), status);
@@ -204,11 +205,11 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
         : 'Could not connect to the battle server.');
     }, 25000);
     return () => clearTimeout(timeout);
-  }, [isSocketConnected, serverQuestion, startupError]);
+  }, [isLiveBattle, serverQuestion, startupError]);
 
   // 1. Initialize per-question round (for offline/mock simulation)
   useEffect(() => {
-    if (isSocketConnected) return;
+    if (isLiveBattle) return;
 
     setTimeLeft(currentQuestion.timeLimitSeconds);
     setSelectedOptionId(null);
@@ -228,15 +229,15 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
     }, opponentDelay * 1000);
 
     return () => clearTimeout(oppTimer);
-  }, [currentQIndex, currentQuestion, isSocketConnected]);
+  }, [currentQIndex, currentQuestion, isLiveBattle]);
 
   // 2. Countdown timer loop (Authoritative monotonic deadline when connected, interval when offline)
   useEffect(() => {
     if (isAnswerLocked || isTimerExpired) return;
 
-    if (isSocketConnected && !serverDeadline) return;
+    if (isLiveBattle && !serverDeadline) return;
 
-    if (isSocketConnected && serverDeadline) {
+    if (isLiveBattle && serverDeadline) {
       const interval = setInterval(() => {
         const remaining = Math.max(
           0,
@@ -261,13 +262,13 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [timeLeft, isAnswerLocked, isTimerExpired, isSocketConnected, serverDeadline]);
+  }, [timeLeft, isAnswerLocked, isTimerExpired, isLiveBattle, serverDeadline]);
 
   // 3. Handle Player Timeout
   const handleTimeout = () => {
     setIsTimerExpired(true);
     setIsAnswerLocked(true);
-    if (!isSocketConnected) {
+    if (!isLiveBattle) {
       recordRound(null, false, currentQuestion.timeLimitSeconds);
     }
   };
@@ -282,7 +283,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
     const timeSpent = activeQuestion.timeLimitSeconds - timeLeft;
 
     // Send authoritative WebSocket submission to server
-    if (isSocketConnected) {
+    if (isLiveBattle) {
       battleSocket.submitAnswer(activeQuestion.id, optionId, timeSpent * 1000);
       return;
     }
@@ -384,7 +385,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
     }
   };
 
-  if (isSocketConnected && !serverQuestion) {
+  if (isLiveBattle && !serverQuestion) {
     return (
       <View style={styles.container}>
         <Text style={styles.questionText}>{startupError || 'Waiting for the battle to start…'}</Text>
@@ -593,12 +594,12 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
             </Text>
           </View>
 
-          <Button
+          {!isLiveBattle && <Button
             title={currentQIndex + 1 < questions.length ? 'Next Question →' : 'View Results 🏆'}
             onPress={() => proceedToNextQuestion()}
             variant="primary"
             size="sm"
-          />
+          />}
         </View>
       )}
 

@@ -440,6 +440,12 @@ export interface WSQuestionResultPayload {
 }
 
 export interface WSBattleCompletedPayload {
+  p1_user_id: string;
+  p2_user_id: string;
+  p1_correct_count: number;
+  p2_correct_count: number;
+  p1_avg_seconds: number;
+  p2_avg_seconds: number;
   event_type?: string;
   battle_id: string;
   winner_id: string | null;

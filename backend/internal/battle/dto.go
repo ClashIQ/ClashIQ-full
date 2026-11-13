@@ -52,6 +52,12 @@ type PlayerAnswerSummary struct {
 }
 
 type BattleCompletedPayload struct {
+	P1UserID       uuid.UUID  `json:"p1_user_id"`
+	P2UserID       uuid.UUID  `json:"p2_user_id"`
+	P1CorrectCount int        `json:"p1_correct_count"`
+	P2CorrectCount int        `json:"p2_correct_count"`
+	P1AvgSeconds   float64    `json:"p1_avg_seconds"`
+	P2AvgSeconds   float64    `json:"p2_avg_seconds"`
 	BattleID       uuid.UUID  `json:"battle_id"`
 	WinnerID       *uuid.UUID `json:"winner_id"` // nil for DRAW
 	IsDraw         bool       `json:"is_draw"`
@@ -65,15 +71,14 @@ type BattleCompletedPayload struct {
 }
 
 type BattleHistoryItem struct {
-	ID           uuid.UUID  `json:"id"`
-	ExamName     string     `json:"exam_name"`
-	GameMode     string     `json:"game_mode"`
-	OpponentName string     `json:"opponent_name"`
-	OpponentAva  *string    `json:"opponent_avatar"`
-	YourScore    float64    `json:"your_score"`
-	TheirScore   float64    `json:"their_score"`
-	Result       string     `json:"result"` // WIN, LOSS, DRAW
-	RatingChange int        `json:"rating_change"`
-	CreatedAt    time.Time  `json:"created_at"`
+	ID           uuid.UUID `json:"id"`
+	ExamName     string    `json:"exam_name"`
+	GameMode     string    `json:"game_mode"`
+	OpponentName string    `json:"opponent_name"`
+	OpponentAva  *string   `json:"opponent_avatar"`
+	YourScore    float64   `json:"your_score"`
+	TheirScore   float64   `json:"their_score"`
+	Result       string    `json:"result"` // WIN, LOSS, DRAW
+	RatingChange int       `json:"rating_change"`
+	CreatedAt    time.Time `json:"created_at"`
 }
-

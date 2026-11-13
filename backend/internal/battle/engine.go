@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand"
 	"sync"
 	"time"
@@ -35,6 +36,7 @@ type PlayerState struct {
 	CurrentScore   float64
 	CorrectCount   int
 	TotalTimeMS    int
+	AnswerCount    int
 	IsReady        bool
 	HasAnsweredQ   bool
 	LastAnswer     *AnswerSubmission
@@ -199,16 +201,14 @@ func (e *BattleEngine) MarkPlayerReady(ctx context.Context, battleID, userID uui
 	room.mu.Unlock()
 
 	if shouldStart {
-		// 3-second countdown before delivering Q1
+		// Clients finish their countdown before signalling readiness.
 		e.broadcast(battleID, "battle_starting", map[string]interface{}{
 			"battle_id":         battleID,
-			"countdown_seconds": 3,
+			"countdown_seconds": 0,
 			"total_questions":   len(room.Questions),
 		})
 
-		time.AfterFunc(3*time.Second, func() {
-			e.deliverNextQuestion(context.Background(), battleID)
-		})
+		e.deliverNextQuestion(ctx, battleID)
 	}
 
 	return nil
@@ -377,6 +377,9 @@ func (e *BattleEngine) evaluateCurrentQuestion(ctx context.Context, battleID uui
 		room.P1.CorrectCount++
 	}
 	room.P1.TotalTimeMS += p1Summary.ResponseTimeMS
+	if p1Summary.SelectedOption != nil {
+		room.P1.AnswerCount++
+	}
 
 	// Score P2
 	p2Summary := e.gradePlayerAnswer(room.P2, q.ID, correctOptID, 30, room.QuestionStartTime)
@@ -385,6 +388,9 @@ func (e *BattleEngine) evaluateCurrentQuestion(ctx context.Context, battleID uui
 		room.P2.CorrectCount++
 	}
 	room.P2.TotalTimeMS += p2Summary.ResponseTimeMS
+	if p2Summary.SelectedOption != nil {
+		room.P2.AnswerCount++
+	}
 
 	payload := QuestionResultPayload{
 		SequenceNumber:  room.CurrentQIndex + 1,
@@ -454,6 +460,13 @@ func (e *BattleEngine) gradePlayerAnswer(p *PlayerState, qID, correctOptID uuid.
 	return summary
 }
 
+func averageResponseSeconds(player *PlayerState) float64 {
+	if player.AnswerCount == 0 {
+		return 0
+	}
+	return math.Round(float64(player.TotalTimeMS)/float64(player.AnswerCount)/100) / 10
+}
+
 func (e *BattleEngine) completeBattle(ctx context.Context, battleID uuid.UUID) {
 	e.roomsMu.Lock()
 	room, exists := e.rooms[battleID]
@@ -494,6 +507,12 @@ func (e *BattleEngine) completeBattle(ctx context.Context, battleID uuid.UUID) {
 	payload := BattleCompletedPayload{
 		BattleID:       battleID,
 		WinnerID:       winnerID,
+		P1UserID:       room.P1.UserID,
+		P2UserID:       room.P2.UserID,
+		P1CorrectCount: room.P1.CorrectCount,
+		P2CorrectCount: room.P2.CorrectCount,
+		P1AvgSeconds:   averageResponseSeconds(room.P1),
+		P2AvgSeconds:   averageResponseSeconds(room.P2),
 		IsDraw:         isDraw,
 		P1FinalScore:   room.P1.CurrentScore,
 		P2FinalScore:   room.P2.CurrentScore,

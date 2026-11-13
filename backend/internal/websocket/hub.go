@@ -136,6 +136,7 @@ func (h *Hub) JoinBattleRoom(userID, battleID uuid.UUID) {
 	if !exists {
 		return
 	}
+	h.leaveBattleRoom(client)
 	client.battleID = &battleID
 
 	if _, ok := h.battleRooms[battleID]; !ok {
@@ -179,6 +180,12 @@ func (h *Hub) removeClient(client *Client) {
 	if h.clients[client.userID] == client {
 		delete(h.clients, client.userID)
 	}
+	h.leaveBattleRoom(client)
+	close(client.send)
+}
+
+// leaveBattleRoom must be called with h.mu held.
+func (h *Hub) leaveBattleRoom(client *Client) {
 	if client.battleID != nil {
 		room := h.battleRooms[*client.battleID]
 		if room[client.userID] == client {
@@ -188,5 +195,5 @@ func (h *Hub) removeClient(client *Client) {
 			}
 		}
 	}
-	close(client.send)
+	client.battleID = nil
 }

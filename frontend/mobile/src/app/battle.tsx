@@ -198,8 +198,12 @@ export default function BattleScreen() {
   const handleRematchAccepted = async (newBattleId: string) => {
     setCurrentBattleId(newBattleId);
     setSessionResult(null);
-    if (!API_CONFIG.USE_MOCK) await battleSocket.connect(newBattleId);
-    setStage('opponent_found');
+    if (!API_CONFIG.USE_MOCK) {
+      await battleSocket.switchBattle(newBattleId);
+      setStage('arena');
+    } else {
+      setStage('opponent_found');
+    }
   };
 
   // Play Again -> restart queue or duel
@@ -242,6 +246,7 @@ export default function BattleScreen() {
 
       {stage === 'arena' && (
         <LiveBattleArena
+          key={currentBattleId}
           player={currentPlayer}
           opponent={opponent}
           questions={questions}

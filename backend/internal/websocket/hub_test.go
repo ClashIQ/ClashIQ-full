@@ -23,3 +23,20 @@ func TestOldDisconnectPreservesReplacement(t *testing.T) {
 		t.Fatal("replacement did not receive the question")
 	}
 }
+
+func TestJoinBattleRoomMovesConnectionToRematch(t *testing.T) {
+	h := NewHub(nil)
+	userID, oldBattleID, newBattleID := uuid.New(), uuid.New(), uuid.New()
+	client := &Client{userID: userID, send: make(chan []byte, 2)}
+	h.clients[userID] = client
+
+	h.JoinBattleRoom(userID, oldBattleID)
+	h.JoinBattleRoom(userID, newBattleID)
+
+	if _, exists := h.battleRooms[oldBattleID]; exists {
+		t.Fatal("connection remained in the old battle room")
+	}
+	if h.battleRooms[newBattleID][userID] != client {
+		t.Fatal("connection did not join the rematch room")
+	}
+}
