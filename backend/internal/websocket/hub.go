@@ -63,20 +63,7 @@ func (h *Hub) Run(ctx context.Context) {
 			h.mu.Unlock()
 
 		case client := <-h.unregister:
-			h.mu.Lock()
-			if _, ok := h.clients[client.userID]; ok {
-				delete(h.clients, client.userID)
-				close(client.send)
-			}
-			if client.battleID != nil {
-				if room, ok := h.battleRooms[*client.battleID]; ok {
-					delete(room, client.userID)
-					if len(room) == 0 {
-						delete(h.battleRooms, *client.battleID)
-					}
-				}
-			}
-			h.mu.Unlock()
+			h.removeClient(client)
 
 		case env := <-h.broadcast:
 			h.dispatchToLocalRoom(env)
@@ -121,8 +108,8 @@ func (h *Hub) dispatchToLocalRoom(env EventEnvelope) {
 		select {
 		case client.send <- data:
 		default:
-			close(client.send)
-			delete(h.clients, client.userID)
+			// Disconnect slow consumers through the normal unregister path.
+			_ = client.conn.Close()
 		}
 	}
 	h.mu.RUnlock()
@@ -185,3 +172,21 @@ func (h *Hub) SendToUser(userID uuid.UUID, eventType string, payload interface{}
 	}
 }
 
+// removeClient preserves a replacement connection when an older socket closes.
+func (h *Hub) removeClient(client *Client) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.clients[client.userID] == client {
+		delete(h.clients, client.userID)
+	}
+	if client.battleID != nil {
+		room := h.battleRooms[*client.battleID]
+		if room[client.userID] == client {
+			delete(room, client.userID)
+			if len(room) == 0 {
+				delete(h.battleRooms, *client.battleID)
+			}
+		}
+	}
+	close(client.send)
+}

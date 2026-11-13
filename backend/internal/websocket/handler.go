@@ -117,7 +117,13 @@ func (c *Client) readPump(h *Handler) {
 			c.sendAck("joined_battle", msg.BattleID)
 
 		case "player_ready":
-			_ = h.battleEngine.MarkPlayerReady(ctx, msg.BattleID, c.userID)
+			if err := h.battleEngine.MarkPlayerReady(ctx, msg.BattleID, c.userID); err != nil {
+				log.Printf("Battle readiness failed: battle=%s user=%s error=%v", msg.BattleID, c.userID, err)
+				c.sendAck("battle_unavailable", msg.BattleID)
+			} else {
+				log.Printf("Battle readiness accepted: battle=%s user=%s", msg.BattleID, c.userID)
+				c.sendAck("player_ready_ack", msg.BattleID)
+			}
 
 		case "submit_answer":
 			var sub battle.AnswerSubmission
