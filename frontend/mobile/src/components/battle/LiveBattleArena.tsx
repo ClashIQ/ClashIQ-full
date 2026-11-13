@@ -71,6 +71,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
 
   // Server monotonic deadline
   const [serverDeadline, setServerDeadline] = useState<number | null>(null);
+  const [startupError, setStartupError] = useState<string | null>(null);
 
   // Authoritative WebSocket Event Subscriptions
   useEffect(() => {
@@ -179,6 +180,31 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
       unsubCompleted();
     };
   }, [isSocketConnected, currentQuestion, player.id, player.rating, opponent.id, playerCorrectCount, opponentCorrectCount, onFinish]);
+
+  // Register the arena listeners above before readiness can trigger a question.
+  useEffect(() => {
+    if (!isSocketConnected) return;
+    const battleId = battleSocket.getBattleId();
+    const unsubscribe = battleSocket.on<{ battle_id: string }>('battle_unavailable', (event) => {
+      if (event.battle_id === battleId) {
+        setStartupError('The server could not open this battle.');
+      }
+    });
+    battleSocket.sendPlayerReady();
+    return unsubscribe;
+  }, [isSocketConnected]);
+
+  useEffect(() => {
+    if (!isSocketConnected || serverQuestion || startupError) return;
+    const timeout = setTimeout(() => {
+      const status = battleSocket.getStatus();
+      console.warn('[battle] First question timed out', battleSocket.getBattleId(), status);
+      setStartupError(status === 'connected'
+        ? 'The first question did not arrive.'
+        : 'Could not connect to the battle server.');
+    }, 25000);
+    return () => clearTimeout(timeout);
+  }, [isSocketConnected, serverQuestion, startupError]);
 
   // 1. Initialize per-question round (for offline/mock simulation)
   useEffect(() => {
@@ -361,7 +387,8 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
   if (isSocketConnected && !serverQuestion) {
     return (
       <View style={styles.container}>
-        <Text style={styles.questionText}>Waiting for the battle to start…</Text>
+        <Text style={styles.questionText}>{startupError || 'Waiting for the battle to start…'}</Text>
+        {startupError && <Button title="Leave Battle" onPress={onQuit} />}
       </View>
     );
   }

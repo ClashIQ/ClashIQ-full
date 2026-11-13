@@ -166,9 +166,6 @@ export default function BattleScreen() {
 
   // 3s countdown in OpponentFound finished -> start arena
   const handleCountdownComplete = () => {
-    if (!API_CONFIG.USE_MOCK) {
-      battleSocket.sendPlayerReady();
-    }
     setStage('arena');
   };
 
