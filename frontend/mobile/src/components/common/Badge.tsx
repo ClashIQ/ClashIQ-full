@@ -23,8 +23,8 @@ export const Badge: React.FC<BadgeProps> = ({
     switch (variant) {
       case 'purple':
         return {
-          bg: 'rgba(139, 92, 246, 0.15)',
-          border: 'rgba(139, 92, 246, 0.35)',
+          bg: 'rgba(214, 139, 96, 0.15)',
+          border: 'rgba(214, 139, 96, 0.35)',
           text: Colors.accent.purpleLight,
         };
       case 'success':
@@ -48,8 +48,8 @@ export const Badge: React.FC<BadgeProps> = ({
       case 'blue':
       default:
         return {
-          bg: 'rgba(59, 130, 246, 0.15)',
-          border: 'rgba(59, 130, 246, 0.35)',
+          bg: 'rgba(242, 170, 96, 0.15)',
+          border: 'rgba(242, 170, 96, 0.35)',
           text: Colors.accent.blueLight,
         };
     }

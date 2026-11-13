@@ -71,7 +71,7 @@ const styles = StyleSheet.create({
   },
   cardSelected: {
     borderColor: Colors.accent.blue,
-    backgroundColor: 'rgba(59, 130, 246, 0.08)',
+    backgroundColor: 'rgba(242, 170, 96, 0.08)',
   },
   info: {
     flex: 1,

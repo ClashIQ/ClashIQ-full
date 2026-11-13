@@ -91,7 +91,7 @@ export const LeaderboardPreview: React.FC<LeaderboardPreviewProps> = ({
                 <View
                   style={[
                     styles.avatar,
-                    item.isCurrentUser && { backgroundColor: 'rgba(59, 130, 246, 0.25)' },
+                    item.isCurrentUser && { backgroundColor: 'rgba(242, 170, 96, 0.25)' },
                   ]}
                 >
                   <Text
@@ -190,8 +190,8 @@ const styles = StyleSheet.create({
     gap: Spacing[3],
   },
   currentUserRow: {
-    backgroundColor: 'rgba(59, 130, 246, 0.08)',
-    borderColor: 'rgba(59, 130, 246, 0.35)',
+    backgroundColor: 'rgba(242, 170, 96, 0.08)',
+    borderColor: 'rgba(242, 170, 96, 0.35)',
   },
   rankBox: {
     width: 32,

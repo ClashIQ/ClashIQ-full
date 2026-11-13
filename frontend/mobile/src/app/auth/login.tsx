@@ -17,7 +17,6 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
 import { Button } from '@/components/common/Button';
-import { Badge } from '@/components/common/Badge';
 import { useAuth } from '@/context/AuthContext';
 import { API_CONFIG } from '@/constants/config';
 import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
@@ -80,6 +79,8 @@ export default function LoginScreen() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="light" />
+      <View pointerEvents="none" style={[styles.rings, styles.topRings]} />
+      <View pointerEvents="none" style={[styles.rings, styles.bottomRings]} />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.container}
@@ -88,21 +89,24 @@ export default function LoginScreen() {
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Logo & Branding Header */}
           <View style={styles.header}>
-            <View style={styles.iconCircle}>
-              <Ionicons name="flash" size={32} color={Colors.accent.blue} />
+            <View style={styles.mark}>
+              <Text style={styles.markText}>C</Text>
+              <Ionicons name="flash" size={36} color={Colors.accent.blue} />
+              <Text style={styles.markText}>Q</Text>
             </View>
-            <View style={styles.badgeRow}>
-              <Badge label="COMPETITIVE PREP" variant="purple" />
-            </View>
-            <Text style={styles.title}>ExamArena</Text>
-            <Text style={styles.subtitle}>
-              Sign in to battle, climb Elo rankings, and conquer your exams
-            </Text>
+            <Text style={styles.title}>Clash<Text style={styles.gold}>IQ</Text></Text>
+            <Text style={styles.tagline}>Think. Compete. Conquer.</Text>
+            <Text style={styles.welcome}>Welcome Back</Text>
+            <Text style={styles.subtitle}>Continue your competitive journey</Text>
           </View>
 
-          {/* Form Card */}
+          <View style={styles.divider}>
+            <View style={styles.line} />
+            <Ionicons name="flash" size={20} color={Colors.accent.blue} />
+            <View style={styles.line} />
+          </View>
+
           <View style={styles.formCard}>
             {/* Error Banner */}
             {errorMessage && (
@@ -114,12 +118,13 @@ export default function LoginScreen() {
 
             {/* Email Field */}
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Email Address</Text>
               <View style={styles.inputWrapper}>
-                <Ionicons name="mail-outline" size={18} color={Colors.text.muted} />
+                <Ionicons name="mail-outline" size={18} color={Colors.accent.blue} />
+                <View style={styles.inputDivider} />
                 <TextInput
                   style={styles.textInput}
-                  placeholder="aspirant@example.com"
+                  placeholder="Email Address"
+                  accessibilityLabel="Email Address"
                   placeholderTextColor={Colors.text.muted}
                   value={email}
                   onChangeText={(val) => {
@@ -135,17 +140,13 @@ export default function LoginScreen() {
 
             {/* Password Field */}
             <View style={styles.inputGroup}>
-              <View style={styles.labelRow}>
-                <Text style={styles.inputLabel}>Password</Text>
-                <TouchableOpacity onPress={handleForgotPassword}>
-                  <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
-                </TouchableOpacity>
-              </View>
               <View style={styles.inputWrapper}>
-                <Ionicons name="lock-closed-outline" size={18} color={Colors.text.muted} />
+                <Ionicons name="lock-closed-outline" size={18} color={Colors.accent.blue} />
+                <View style={styles.inputDivider} />
                 <TextInput
                   style={styles.textInput}
-                  placeholder="••••••••"
+                  placeholder="Password"
+                  accessibilityLabel="Password"
                   placeholderTextColor={Colors.text.muted}
                   value={password}
                   onChangeText={(val) => {
@@ -165,6 +166,10 @@ export default function LoginScreen() {
               </View>
             </View>
 
+            <TouchableOpacity onPress={handleForgotPassword} style={styles.forgotPassword}>
+              <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
+            </TouchableOpacity>
+
             {/* Submit CTA */}
             <Button
               title={isLoading ? 'Signing In...' : 'Sign In'}
@@ -172,11 +177,12 @@ export default function LoginScreen() {
               disabled={isLoading}
               variant="primary"
               size="lg"
+              iconPosition="right"
               icon={
                 isLoading ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={Colors.background.primary} />
                 ) : (
-                  <Ionicons name="log-in-outline" size={18} color="#FFFFFF" />
+                  <Ionicons name="arrow-forward" size={18} color={Colors.background.primary} />
                 )
               }
             />
@@ -198,9 +204,9 @@ export default function LoginScreen() {
 
           {/* Footer: Register link */}
           <View style={styles.footer}>
-            <Text style={styles.footerText}>New to ExamArena?</Text>
+            <Text style={styles.footerText}>Don’t have an account?</Text>
             <TouchableOpacity onPress={() => router.push('/auth/register' as any)}>
-              <Text style={styles.footerLink}>Create an Account</Text>
+              <Text style={styles.footerLink}>Create Account</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -218,51 +224,37 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: Spacing[4],
-    paddingTop: Spacing[8],
-    paddingBottom: Spacing[6],
-    gap: Spacing[5],
-  },
-  header: {
-    alignItems: 'center',
-    gap: Spacing[2],
-  },
-  iconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: Colors.background.secondary,
-    alignItems: 'center',
+    width: '100%',
+    maxWidth: 600,
+    alignSelf: 'center',
+    flexGrow: 1,
     justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: Colors.accent.blue,
-    marginBottom: Spacing[1],
+    paddingHorizontal: Spacing[6],
+    paddingVertical: Spacing[6],
+    gap: Spacing[3],
   },
-  badgeRow: {
-    marginBottom: 2,
+  rings: {
+    position: 'absolute',
+    width: 260,
+    height: 260,
+    borderRadius: 130,
+    borderWidth: 24,
+    borderColor: '#342017',
+    backgroundColor: '#492818',
   },
-  title: {
-    ...Typography.display,
-    fontSize: 30,
-    fontWeight: '900',
-    color: Colors.text.primary,
-    letterSpacing: 0.5,
-  },
-  subtitle: {
-    ...Typography.body,
-    color: Colors.text.secondary,
-    textAlign: 'center',
-    lineHeight: 20,
-    paddingHorizontal: Spacing[4],
-  },
-  formCard: {
-    backgroundColor: Colors.background.secondary,
-    borderRadius: Radius.xl,
-    padding: Spacing[5],
-    borderWidth: 1.5,
-    borderColor: Colors.border.default,
-    gap: Spacing[4],
-  },
+  topRings: { top: -174, left: -125 },
+  bottomRings: { bottom: -178, right: -122 },
+  header: { alignItems: 'center' },
+  mark: { flexDirection: 'row', alignItems: 'center' },
+  markText: { fontSize: 45, fontWeight: '900', color: Colors.text.primary },
+  title: { fontSize: 50, fontWeight: '900', color: Colors.text.primary },
+  gold: { color: Colors.accent.blue },
+  tagline: { ...Typography.caption, color: Colors.text.secondary, letterSpacing: 3 },
+  welcome: { ...Typography.h1, color: Colors.text.primary, marginTop: Spacing[4], textAlign: 'center' },
+  subtitle: { ...Typography.bodyLg, color: Colors.text.secondary, textAlign: 'center' },
+  divider: { flexDirection: 'row', alignItems: 'center', gap: Spacing[3] },
+  line: { flex: 1, height: 1, backgroundColor: Colors.border.default },
+  formCard: { gap: Spacing[3] },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -281,30 +273,23 @@ const styles = StyleSheet.create({
   inputGroup: {
     gap: 6,
   },
-  labelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
+  forgotPassword: { alignSelf: 'flex-end', paddingVertical: Spacing[1] },
   forgotPasswordText: {
     ...Typography.caption,
     color: Colors.accent.blueLight,
     fontWeight: '600',
   },
-  inputLabel: {
-    ...Typography.label,
-    color: Colors.text.secondary,
-  },
+  inputDivider: { width: 1, height: 22, backgroundColor: Colors.border.default },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing[2],
-    backgroundColor: Colors.background.primary,
-    borderRadius: Radius.md,
+    backgroundColor: Colors.background.secondary,
+    borderRadius: Radius.full,
     borderWidth: 1,
     borderColor: Colors.border.default,
     paddingHorizontal: Spacing[3],
-    height: 48,
+    minHeight: 50,
   },
   textInput: {
     flex: 1,
@@ -324,6 +309,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: Spacing[2],
     marginTop: Spacing[2],
   },

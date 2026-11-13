@@ -5,15 +5,15 @@
 
 export const Colors = {
   background: {
-    primary: '#0A0F1E',
-    secondary: '#111827',
-    tertiary: '#1F2937',
+    primary: '#160C08',
+    secondary: '#23130D',
+    tertiary: '#342017',
   },
   accent: {
-    blue: '#3B82F6',
-    blueLight: '#60A5FA',
-    purple: '#8B5CF6',
-    purpleLight: '#A78BFA',
+    blue: '#F2AA60',
+    blueLight: '#FFC88C',
+    purple: '#D68B60',
+    purpleLight: '#EAB18F',
   },
   status: {
     success: '#10B981',
@@ -21,13 +21,13 @@ export const Colors = {
     warning: '#F59E0B',
   },
   text: {
-    primary: '#F9FAFB',
-    secondary: '#9CA3AF',
-    muted: '#6B7280',
+    primary: '#FFF1E4',
+    secondary: '#D8BBAC',
+    muted: '#B49889',
   },
   border: {
-    default: '#374151',
-    focus: '#3B82F6',
+    default: '#674331',
+    focus: '#F2AA60',
   },
 } as const;
 

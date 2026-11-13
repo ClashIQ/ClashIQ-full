@@ -54,7 +54,7 @@ export const Button: React.FC<ButtonProps> = ({
             borderWidth: 0,
           },
           text: {
-            color: '#FFFFFF',
+            color: Colors.background.primary,
           },
         };
       case 'ghost':
@@ -75,7 +75,7 @@ export const Button: React.FC<ButtonProps> = ({
             borderWidth: 0,
           },
           text: {
-            color: '#FFFFFF',
+            color: Colors.background.primary,
           },
         };
     }
@@ -146,7 +146,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing[2],
-    borderRadius: Radius.md,
+    borderRadius: Radius.full,
   },
   pressed: {
     opacity: 0.85,

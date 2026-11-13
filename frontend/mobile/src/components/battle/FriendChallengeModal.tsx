@@ -693,11 +693,11 @@ const styles = StyleSheet.create({
   },
   modeOptionActive: {
     borderColor: Colors.accent.blue,
-    backgroundColor: 'rgba(59, 130, 246, 0.1)',
+    backgroundColor: 'rgba(242, 170, 96, 0.1)',
   },
   modeOptionActivePurple: {
     borderColor: Colors.accent.purple,
-    backgroundColor: 'rgba(139, 92, 246, 0.1)',
+    backgroundColor: 'rgba(214, 139, 96, 0.1)',
   },
   modeOptionTitle: {
     ...Typography.caption,

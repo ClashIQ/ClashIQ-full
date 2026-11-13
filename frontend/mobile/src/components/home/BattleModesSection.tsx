@@ -42,8 +42,8 @@ export const BattleModesSection: React.FC<BattleModesSectionProps> = ({
                 styles.modeCard,
                 {
                   borderColor: isClassic
-                    ? 'rgba(139, 92, 246, 0.4)'
-                    : 'rgba(59, 130, 246, 0.4)',
+                    ? 'rgba(214, 139, 96, 0.4)'
+                    : 'rgba(242, 170, 96, 0.4)',
                 },
               ]}
             >
@@ -55,8 +55,8 @@ export const BattleModesSection: React.FC<BattleModesSectionProps> = ({
                       styles.iconCircle,
                       {
                         backgroundColor: isClassic
-                          ? 'rgba(139, 92, 246, 0.2)'
-                          : 'rgba(59, 130, 246, 0.2)',
+                          ? 'rgba(214, 139, 96, 0.2)'
+                          : 'rgba(242, 170, 96, 0.2)',
                       },
                     ]}
                   >
@@ -240,7 +240,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background.secondary,
     borderRadius: Radius.lg,
     borderWidth: 1.5,
-    borderColor: 'rgba(139, 92, 246, 0.3)',
+    borderColor: 'rgba(214, 139, 96, 0.3)',
     padding: Spacing[4],
     gap: Spacing[3],
     marginTop: Spacing[1],
@@ -254,7 +254,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(139, 92, 246, 0.15)',
+    backgroundColor: 'rgba(214, 139, 96, 0.15)',
     alignItems: 'center',
     justifyContent: 'center',
   },

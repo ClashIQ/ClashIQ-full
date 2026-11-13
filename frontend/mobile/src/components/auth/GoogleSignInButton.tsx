@@ -37,7 +37,7 @@ export function GoogleSignInButton(props: GoogleSignInButtonProps) {
         disabled={busy}
         activeOpacity={0.85}
       >
-        {busy ? <ActivityIndicator color={isDark ? '#FFFFFF' : '#1F2937'} /> : (
+        {busy ? <ActivityIndicator color={isDark ? '#FFFFFF' : '#342017'} /> : (
           <Text style={[styles.label, isDark && styles.darkLabel]}>
             {mode === 'signin' ? 'Sign in with Google' : 'Continue with Google'}
           </Text>
@@ -49,11 +49,11 @@ export function GoogleSignInButton(props: GoogleSignInButtonProps) {
 
 const styles = StyleSheet.create({
   button: {
-    height: 48, borderRadius: Radius.md, alignItems: 'center', justifyContent: 'center',
+    height: 50, borderRadius: Radius.full, alignItems: 'center', justifyContent: 'center',
     paddingHorizontal: Spacing[4], borderWidth: 1, backgroundColor: '#FFFFFF', borderColor: '#E5E7EB',
   },
-  dark: { backgroundColor: Colors.background.tertiary, borderColor: Colors.border.default },
+  dark: { backgroundColor: Colors.background.secondary, borderColor: Colors.border.default },
   disabled: { opacity: 0.7 },
-  label: { ...Typography.button, fontSize: 15, color: '#1F2937' },
+  label: { ...Typography.button, fontSize: 15, color: '#342017' },
   darkLabel: { color: Colors.text.primary },
 });

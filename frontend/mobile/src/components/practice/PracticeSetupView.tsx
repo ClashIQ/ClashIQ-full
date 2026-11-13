@@ -264,7 +264,7 @@ const styles = StyleSheet.create({
   },
   subjectCardSelected: {
     borderColor: Colors.accent.blue,
-    backgroundColor: 'rgba(59, 130, 246, 0.08)',
+    backgroundColor: 'rgba(242, 170, 96, 0.08)',
   },
   subjectIconBox: {
     width: 40,
@@ -275,7 +275,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   subjectIconBoxSelected: {
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
+    backgroundColor: 'rgba(242, 170, 96, 0.15)',
   },
   subjectName: {
     ...Typography.body,
@@ -299,7 +299,7 @@ const styles = StyleSheet.create({
   },
   topicChipSelected: {
     borderColor: Colors.accent.blue,
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
+    backgroundColor: 'rgba(242, 170, 96, 0.15)',
   },
   topicChipText: {
     ...Typography.caption,

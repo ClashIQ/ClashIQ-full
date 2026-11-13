@@ -169,7 +169,7 @@ export default function LeaderboardScreen() {
                 {/* Rank 2 */}
                 {top3[0] && (
                   <View style={[styles.podiumCol, { paddingTop: 24 }]}>
-                    <View style={[styles.podiumAvatar, { borderColor: '#9CA3AF' }]}>
+                    <View style={[styles.podiumAvatar, { borderColor: '#D8BBAC' }]}>
                       <Text style={styles.podiumInitials}>
                         {top3[0].user?.name?.substring(0, 2).toUpperCase() || 'P2'}
                       </Text>
@@ -348,7 +348,7 @@ const styles = StyleSheet.create({
   },
   periodChipActive: {
     borderColor: Colors.accent.blue,
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
+    backgroundColor: 'rgba(242, 170, 96, 0.15)',
   },
   periodText: {
     color: Colors.text.muted,
@@ -434,7 +434,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(59, 130, 246, 0.12)',
+    backgroundColor: 'rgba(242, 170, 96, 0.12)',
     borderRadius: Radius.lg,
     borderWidth: 1.5,
     borderColor: Colors.accent.blue,
@@ -497,8 +497,8 @@ const styles = StyleSheet.create({
     gap: Spacing[3],
   },
   rankItemHighlight: {
-    backgroundColor: 'rgba(59, 130, 246, 0.08)',
-    borderColor: 'rgba(59, 130, 246, 0.3)',
+    backgroundColor: 'rgba(242, 170, 96, 0.08)',
+    borderColor: 'rgba(242, 170, 96, 0.3)',
     borderWidth: 1,
   },
   rankIndex: {

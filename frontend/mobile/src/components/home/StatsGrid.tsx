@@ -38,7 +38,7 @@ export const StatsGrid: React.FC<StatsGridProps> = ({ stats }) => {
         <View style={styles.statCard}>
           <View style={styles.cardTop}>
             <Text style={styles.statLabel}>Total Battles</Text>
-            <View style={[styles.iconBox, { backgroundColor: 'rgba(59, 130, 246, 0.15)' }]}>
+            <View style={[styles.iconBox, { backgroundColor: 'rgba(242, 170, 96, 0.15)' }]}>
               <Ionicons name="flash" size={14} color={Colors.accent.blue} />
             </View>
           </View>
@@ -64,7 +64,7 @@ export const StatsGrid: React.FC<StatsGridProps> = ({ stats }) => {
         <View style={styles.statCard}>
           <View style={styles.cardTop}>
             <Text style={styles.statLabel}>Accuracy</Text>
-            <View style={[styles.iconBox, { backgroundColor: 'rgba(139, 92, 246, 0.15)' }]}>
+            <View style={[styles.iconBox, { backgroundColor: 'rgba(214, 139, 96, 0.15)' }]}>
               <Ionicons name="locate" size={14} color={Colors.accent.purple} />
             </View>
           </View>

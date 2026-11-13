@@ -317,7 +317,7 @@ const styles = StyleSheet.create({
   },
   optionCardSelected: {
     borderColor: Colors.accent.blue,
-    backgroundColor: 'rgba(59, 130, 246, 0.1)',
+    backgroundColor: 'rgba(242, 170, 96, 0.1)',
   },
   optionCardCorrect: {
     borderColor: Colors.status.success,

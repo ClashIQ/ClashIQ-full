@@ -48,7 +48,7 @@ const styles = StyleSheet.create({
     marginRight: Spacing[2],
   },
   tabSelected: {
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
+    backgroundColor: 'rgba(242, 170, 96, 0.15)',
     borderColor: Colors.accent.blue,
   },
   icon: {

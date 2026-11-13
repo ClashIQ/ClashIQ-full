@@ -183,7 +183,7 @@ const styles = StyleSheet.create({
   },
   examItemSelected: {
     borderColor: Colors.accent.blue,
-    backgroundColor: 'rgba(59, 130, 246, 0.08)',
+    backgroundColor: 'rgba(242, 170, 96, 0.08)',
   },
   radio: {
     width: 20,
