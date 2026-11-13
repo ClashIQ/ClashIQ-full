@@ -45,6 +45,7 @@ export class BattleSocketService {
   }
 
   public async connect(battleId: string, customWsUrl?: string): Promise<void> {
+    if (this.battleId !== battleId) this.readyBattleId = null;
     this.battleId = battleId;
     this.reconnectAttempts = 0;
     await this.initSocket(customWsUrl);
@@ -138,7 +139,7 @@ export class BattleSocketService {
   public sendPlayerReady(battleId?: string): void {
     const id = battleId || this.battleId;
     if (!id) return;
-    this.readyBattleId = id;
+    if (id === this.battleId) this.readyBattleId = id;
     this.send('player_ready', { battle_id: id });
   }
 
@@ -196,7 +197,9 @@ export class BattleSocketService {
     if (cbs) {
       cbs.forEach((cb) => {
         try {
-          cb(data);
+          cb(data.payload && typeof data.payload === 'object'
+            ? { ...data, ...data.payload }
+            : data);
         } catch {
           // Listener error guarded
         }

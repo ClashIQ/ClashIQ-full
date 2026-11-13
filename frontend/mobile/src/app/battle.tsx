@@ -156,9 +156,10 @@ export default function BattleScreen() {
       } catch {
         // Socket connection error handled in service
       }
+    } else if (API_CONFIG.USE_MOCK) {
+      setOpponent(getRandomOpponent());
     } else {
-      const opp = getRandomOpponent();
-      setOpponent(opp);
+      return;
     }
     setStage('opponent_found');
   }, []);
