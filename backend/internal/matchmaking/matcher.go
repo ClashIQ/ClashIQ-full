@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"math"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,18 +21,20 @@ type BotMatchCallback func(battleID, botUserID uuid.UUID)
 type MatchCreatorFunc func(ctx context.Context, examID uuid.UUID, mode string, p1, p2 uuid.UUID) (*uuid.UUID, error)
 
 type MatcherEngine struct {
-	queueMgr     *RedisQueueManager
-	createMatch  MatchCreatorFunc
-	onBotMatch   BotMatchCallback
-	activeQueues map[string]bool
-	stopCh       chan struct{}
+	queueMgr        *RedisQueueManager
+	createMatch     MatchCreatorFunc
+	onBotMatch      BotMatchCallback
+	queueMu         sync.Mutex
+	activeQueues    map[string]uint64
+	queueGeneration uint64
+	stopCh          chan struct{}
 }
 
 func NewMatcherEngine(queueMgr *RedisQueueManager, createMatch MatchCreatorFunc) *MatcherEngine {
 	return &MatcherEngine{
 		queueMgr:     queueMgr,
 		createMatch:  createMatch,
-		activeQueues: make(map[string]bool),
+		activeQueues: make(map[string]uint64),
 		stopCh:       make(chan struct{}),
 	}
 }
@@ -42,16 +45,21 @@ func (m *MatcherEngine) SetBotMatchCallback(cb BotMatchCallback) {
 }
 
 func (m *MatcherEngine) RegisterQueue(queueKey string) {
-	m.activeQueues[queueKey] = true
+	m.queueMu.Lock()
+	m.queueGeneration++
+	m.activeQueues[queueKey] = m.queueGeneration
+	m.queueMu.Unlock()
 }
 
 func (m *MatcherEngine) Start(ctx context.Context) {
 	ticker := time.NewTicker(500 * time.Millisecond)
 	go func() {
+		defer ticker.Stop()
 		for {
 			select {
 			case <-m.stopCh:
-				ticker.Stop()
+				return
+			case <-ctx.Done():
 				return
 			case <-ticker.C:
 				m.matchTick(ctx)
@@ -67,14 +75,24 @@ func (m *MatcherEngine) Stop() {
 func (m *MatcherEngine) matchTick(ctx context.Context) {
 	now := time.Now().UnixMilli()
 
-	for queueKey := range m.activeQueues {
+	m.queueMu.Lock()
+	queues := make(map[string]uint64, len(m.activeQueues))
+	for key, generation := range m.activeQueues {
+		queues[key] = generation
+	}
+	m.queueMu.Unlock()
+	for queueKey, generation := range queues {
 		candidates, err := m.queueMgr.GetQueueCandidates(ctx, queueKey)
 		if err != nil {
 			continue
 		}
 		// Auto-unregister empty queues so we stop polling them
 		if len(candidates) == 0 {
-			delete(m.activeQueues, queueKey)
+			m.queueMu.Lock()
+			if m.activeQueues[queueKey] == generation {
+				delete(m.activeQueues, queueKey)
+			}
+			m.queueMu.Unlock()
 			continue
 		}
 
@@ -92,7 +110,7 @@ func (m *MatcherEngine) matchTick(ctx context.Context) {
 
 				// 60-second hard timeout — dequeue silently
 				if waitSeconds > 60 {
-					_ = m.queueMgr.Dequeue(ctx, p1.UserID)
+					_ = m.queueMgr.RemoveExpiredMember(ctx, queueKey, p1)
 					matchedIndices[i] = true
 					continue
 				}
@@ -108,7 +126,7 @@ func (m *MatcherEngine) matchTick(ctx context.Context) {
 				closestDiff := math.MaxFloat64
 
 				for j := i + 1; j < len(candidates); j++ {
-					if matchedIndices[j] {
+					if matchedIndices[j] || now-candidates[j].EnqueuedAt > 60_000 {
 						continue
 					}
 					p2 := candidates[j]
@@ -163,6 +181,10 @@ func (m *MatcherEngine) matchTick(ctx context.Context) {
 			}
 			p1 := candidates[i]
 			waitSeconds := float64(now-p1.EnqueuedAt) / 1000.0
+			if waitSeconds > 60 {
+				_ = m.queueMgr.RemoveExpiredMember(ctx, queueKey, p1)
+				continue
+			}
 			if waitSeconds < 10 {
 				continue
 			}
@@ -172,7 +194,10 @@ func (m *MatcherEngine) matchTick(ctx context.Context) {
 				continue
 			}
 
-			_ = m.queueMgr.Dequeue(ctx, p1.UserID)
+			if err := m.queueMgr.ClaimBotCandidate(ctx, queueKey, p1); err != nil {
+				m.queueMgr.ReleaseLock(ctx, p1.UserID)
+				continue
+			}
 			matchedIndices[i] = true
 
 			examID, mode := parseQueueKey(queueKey)

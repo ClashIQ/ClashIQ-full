@@ -19,7 +19,7 @@ func (m *mockQuestionRepo) GetQuestionByID(ctx context.Context, id uuid.UUID, in
 func (m *mockQuestionRepo) ListQuestions(ctx context.Context, f QuestionFilter, inc bool) ([]QuestionDTO, int64, error) {
 	return nil, 0, nil
 }
-func (m *mockQuestionRepo) GetRandomQuestionsForExam(ctx context.Context, examID uuid.UUID, count int, inc bool) ([]QuestionDTO, error) {
+func (m *mockQuestionRepo) GetRandomQuestionsForExam(ctx context.Context, examID uuid.UUID, count int, inc bool, players ...uuid.UUID) ([]QuestionDTO, error) {
 	return nil, nil
 }
 func (m *mockQuestionRepo) UpdateStatus(ctx context.Context, id uuid.UUID, status string) error {

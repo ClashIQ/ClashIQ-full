@@ -74,8 +74,8 @@ export interface CreateQuestionPayload {
 }
 
 export interface BulkImportResponse {
-  imported_count: number;
-  failed_count: number;
+  total_imported: number;
+  total_processed: number;
   errors?: string[];
 }
 

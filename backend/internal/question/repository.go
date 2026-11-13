@@ -21,7 +21,7 @@ type Repository interface {
 	CreateQuestion(ctx context.Context, req CreateQuestionRequest) (*QuestionDTO, error)
 	GetQuestionByID(ctx context.Context, id uuid.UUID, includeCorrect bool) (*QuestionDTO, error)
 	ListQuestions(ctx context.Context, filter QuestionFilter, includeCorrect bool) ([]QuestionDTO, int64, error)
-	GetRandomQuestionsForExam(ctx context.Context, examID uuid.UUID, count int, includeCorrect bool) ([]QuestionDTO, error)
+	GetRandomQuestionsForExam(ctx context.Context, examID uuid.UUID, count int, includeCorrect bool, players ...uuid.UUID) ([]QuestionDTO, error)
 	UpdateStatus(ctx context.Context, id uuid.UUID, status string) error
 	BulkImport(ctx context.Context, items []BulkImportItem) (*BulkImportResponse, error)
 }
@@ -220,8 +220,20 @@ func (r *pgRepository) ListQuestions(ctx context.Context, filter QuestionFilter,
 		questions = append(questions, q)
 	}
 
-	// For each question, load options
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	rows.Close()
+
+	// For each question, load taxonomy and options.
 	for i := range questions {
+		err := r.db.QueryRow(ctx, `SELECT s.name, t.name
+            FROM question_topics qt JOIN topics t ON t.id = qt.topic_id
+            JOIN subjects s ON s.id = t.subject_id
+            WHERE qt.question_id = $1 ORDER BY s.name, t.name, t.id LIMIT 1`, questions[i].ID).Scan(&questions[i].Subject, &questions[i].Topic)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, 0, err
+		}
 		optRows, err := r.db.Query(ctx, "SELECT id, option_label, option_text, is_correct, sort_order FROM question_options WHERE question_id = $1 ORDER BY sort_order ASC", questions[i].ID)
 		if err == nil {
 			for optRows.Next() {
@@ -240,17 +252,25 @@ func (r *pgRepository) ListQuestions(ctx context.Context, filter QuestionFilter,
 	return questions, int64(len(questions)), nil
 }
 
-func (r *pgRepository) GetRandomQuestionsForExam(ctx context.Context, examID uuid.UUID, count int, includeCorrect bool) ([]QuestionDTO, error) {
+func (r *pgRepository) GetRandomQuestionsForExam(ctx context.Context, examID uuid.UUID, count int, includeCorrect bool, players ...uuid.UUID) ([]QuestionDTO, error) {
 	query := `
 		SELECT q.id, q.question_text, q.question_type, q.difficulty, q.explanation, q.language, q.status,
 		       eq.marks, eq.negative_marks, eq.source_year
 		FROM questions q
 		INNER JOIN exam_questions eq ON eq.question_id = q.id
 		WHERE eq.exam_id = $1 AND q.status = 'PUBLISHED'
-		ORDER BY RANDOM()
-		LIMIT $2
+		ORDER BY q.id IN (
+            SELECT bq.question_id
+            FROM battle_questions bq
+            JOIN (
+                SELECT id FROM battles
+                WHERE exam_id = $1 AND (player_one_id = ANY($3::uuid[]) OR player_two_id = ANY($3::uuid[]))
+                ORDER BY created_at DESC LIMIT 6
+            ) recent ON recent.id = bq.battle_id
+        ), RANDOM()
+        LIMIT $2
 	`
-	rows, err := r.db.Query(ctx, query, examID, count)
+	rows, err := r.db.Query(ctx, query, examID, count, players)
 	if err != nil {
 		return nil, err
 	}
@@ -268,6 +288,11 @@ func (r *pgRepository) GetRandomQuestionsForExam(ctx context.Context, examID uui
 		questions = append(questions, q)
 	}
 
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+
 	// Fallback to any published questions if exam-specific question count is 0
 	if len(questions) == 0 {
 		anyQuery := `
@@ -275,10 +300,17 @@ func (r *pgRepository) GetRandomQuestionsForExam(ctx context.Context, examID uui
 			       2.00, 0.50, ''
 			FROM questions q
 			WHERE q.status = 'PUBLISHED'
-			ORDER BY RANDOM()
-			LIMIT $1
+			ORDER BY q.id IN (
+                SELECT bq.question_id FROM battle_questions bq
+                JOIN (
+                    SELECT id FROM battles
+                    WHERE player_one_id = ANY($2::uuid[]) OR player_two_id = ANY($2::uuid[])
+                    ORDER BY created_at DESC LIMIT 6
+                ) recent ON recent.id = bq.battle_id
+            ), RANDOM()
+            LIMIT $1
 		`
-		anyRows, err := r.db.Query(ctx, anyQuery, count)
+		anyRows, err := r.db.Query(ctx, anyQuery, count, players)
 		if err == nil {
 			for anyRows.Next() {
 				var q QuestionDTO
@@ -336,6 +368,8 @@ func (r *pgRepository) BulkImport(ctx context.Context, items []BulkImportItem) (
 		qType       string
 		diff        string
 		explanation string
+		subject     string
+		topic       string
 	}
 
 	type optRow struct {
@@ -386,10 +420,20 @@ func (r *pgRepository) BulkImport(ctx context.Context, items []BulkImportItem) (
 			continue
 		}
 
+		subject, topic := strings.TrimSpace(item.Subject), strings.TrimSpace(item.Topic)
+		if (subject == "" && topic != "") || len([]rune(subject)) > 255 || len([]rune(topic)) > 255 {
+			resp.Errors = append(resp.Errors, "Row "+rowNum+": topic requires a subject; subject and topic must fit in 255 characters")
+			continue
+		}
+		item.ExamCode = strings.TrimSpace(item.ExamCode)
+		if item.ExamCode == "" {
+			resp.Errors = append(resp.Errors, "Row "+rowNum+": exam_code cannot be empty")
+			continue
+		}
 		// Resolve exam ID with caching
 		examID, found := examCache[item.ExamCode]
 		if !found {
-			err := r.db.QueryRow(ctx, "SELECT id FROM exams WHERE name ILIKE $1 OR category ILIKE $1 LIMIT 1", "%"+item.ExamCode+"%").Scan(&examID)
+			err := r.db.QueryRow(ctx, "SELECT id FROM exams WHERE lower(name) = lower($1) OR lower(category) = lower($1) ORDER BY CASE WHEN lower(name) = lower($1) THEN 0 ELSE 1 END, name, id LIMIT 1", item.ExamCode).Scan(&examID)
 			if err != nil {
 				resp.Errors = append(resp.Errors, "Row "+rowNum+": Exam not found matching "+item.ExamCode)
 				continue
@@ -417,6 +461,8 @@ func (r *pgRepository) BulkImport(ctx context.Context, items []BulkImportItem) (
 			qType:       qType,
 			diff:        difficulty,
 			explanation: item.Explanation,
+			subject:     subject,
+			topic:       topic,
 		})
 
 		for idx, opt := range item.Options {
@@ -532,6 +578,57 @@ func (r *pgRepository) BulkImport(ctx context.Context, items []BulkImportItem) (
 		}
 	}
 
+	// Serialize taxonomy creation across bulk imports because names are not unique in the schema.
+	subjectIDs := make(map[string]uuid.UUID)
+	topicIDs := make(map[uuid.UUID]map[string]uuid.UUID)
+	taxonomyLocked := false
+	for i, q := range questions {
+		if q.subject == "" {
+			continue
+		}
+		if !taxonomyLocked {
+			if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(712609118)"); err != nil {
+				return nil, err
+			}
+			taxonomyLocked = true
+		}
+		subjectKey := strings.ToLower(q.subject)
+		subjectID, found := subjectIDs[subjectKey]
+		if !found {
+			err := tx.QueryRow(ctx, "SELECT id FROM subjects WHERE lower(name) = lower($1) ORDER BY created_at, id LIMIT 1", q.subject).Scan(&subjectID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				err = tx.QueryRow(ctx, "INSERT INTO subjects (name) VALUES ($1) RETURNING id", q.subject).Scan(&subjectID)
+			}
+			if err != nil {
+				return nil, fmt.Errorf("resolve subject %q: %w", q.subject, err)
+			}
+			subjectIDs[subjectKey] = subjectID
+			topicIDs[subjectID] = make(map[string]uuid.UUID)
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO exam_subjects (exam_id, subject_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", examQuestions[i].examID, subjectID); err != nil {
+			return nil, fmt.Errorf("link exam subject: %w", err)
+		}
+		topic := q.topic
+		if topic == "" {
+			topic = "General"
+		}
+		topicKey := strings.ToLower(topic)
+		topicID, found := topicIDs[subjectID][topicKey]
+		if !found {
+			err := tx.QueryRow(ctx, "SELECT id FROM topics WHERE subject_id = $1 AND lower(name) = lower($2) ORDER BY created_at, id LIMIT 1", subjectID, topic).Scan(&topicID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				err = tx.QueryRow(ctx, "INSERT INTO topics (subject_id, name) VALUES ($1, $2) RETURNING id", subjectID, topic).Scan(&topicID)
+			}
+			if err != nil {
+				return nil, fmt.Errorf("resolve topic %q: %w", topic, err)
+			}
+			topicIDs[subjectID][topicKey] = topicID
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO question_topics (question_id, topic_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", q.id, topicID); err != nil {
+			return nil, fmt.Errorf("link question topic: %w", err)
+		}
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("transaction commit failed: %w", err)
 	}
@@ -539,4 +636,3 @@ func (r *pgRepository) BulkImport(ctx context.Context, items []BulkImportItem) (
 	resp.TotalImported = len(questions)
 	return resp, nil
 }
-

@@ -18,6 +18,7 @@ export interface MatchFoundPayload {
 interface MatchmakingViewProps {
   mode: BattleMode;
   examName: string;
+  queued: boolean;
   onCancel: () => void;
   onOpponentFound: (matchData?: MatchFoundPayload) => void;
 }
@@ -25,11 +26,13 @@ interface MatchmakingViewProps {
 export const MatchmakingView: React.FC<MatchmakingViewProps> = ({
   mode,
   examName,
+  queued,
   onCancel,
   onOpponentFound,
 }) => {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const matchedRef = useRef(false);
+  const [timedOut, setTimedOut] = useState(false);
 
   const isClassic = mode === 'classic';
   const modeTitle = isClassic ? 'Classic Duel (10 Qs)' : 'Quick Duel (5 Qs)';
@@ -37,6 +40,8 @@ export const MatchmakingView: React.FC<MatchmakingViewProps> = ({
 
   useEffect(() => {
     matchedRef.current = false;
+    let cancelled = false;
+    let polling = false;
 
     // 1. Ticking elapsed timer
     const timerInterval = setInterval(() => {
@@ -49,14 +54,15 @@ export const MatchmakingView: React.FC<MatchmakingViewProps> = ({
 
     if (!API_CONFIG.USE_MOCK) {
       pollInterval = setInterval(async () => {
-        if (matchedRef.current) return;
+        if (!queued || matchedRef.current || polling) return;
+        polling = true;
         try {
           const statusRes = await matchmakingApi.getStatus();
           const isMatched =
             statusRes?.status?.toUpperCase() === 'MATCHED' &&
             Boolean(statusRes?.battle_id || statusRes?.battleId);
 
-          if (isMatched && !matchedRef.current) {
+          if (isMatched && !matchedRef.current && !cancelled) {
             matchedRef.current = true;
             if (pollInterval) clearInterval(pollInterval);
             if (fallbackTimer) clearTimeout(fallbackTimer);
@@ -68,21 +74,23 @@ export const MatchmakingView: React.FC<MatchmakingViewProps> = ({
             });
           }
         } catch {
-          // Keep polling or let timeout handle
+          // Keep polling until the search times out.
+        } finally {
+          polling = false;
         }
       }, 1200);
 
-      // 12s safety timeout: if backend is unreachable or doesn't match, fallback to local bot match
+      // Leave time for the server to create and report its bot match.
       fallbackTimer = setTimeout(() => {
         if (!matchedRef.current) {
           matchedRef.current = true;
           if (pollInterval) clearInterval(pollInterval);
-          onOpponentFound({
-            opponentName: 'ClashIQ Bot',
-            opponentRating: 1250,
-          });
+          clearInterval(timerInterval);
+          setTimedOut(true);
+          if (queued) void matchmakingApi.cancelQueue().catch(() => {});
+
         }
-      }, 12000);
+      }, 25000);
     } else {
       // Mock simulation mode: triggers in 3s
       fallbackTimer = setTimeout(() => {
@@ -94,11 +102,12 @@ export const MatchmakingView: React.FC<MatchmakingViewProps> = ({
     }
 
     return () => {
+      cancelled = true;
       clearInterval(timerInterval);
       if (pollInterval) clearInterval(pollInterval);
       if (fallbackTimer) clearTimeout(fallbackTimer);
     };
-  }, [onOpponentFound]);
+  }, [onOpponentFound, queued]);
 
   const formatTime = (secs: number) => {
     const m = Math.floor(secs / 60);
@@ -127,9 +136,9 @@ export const MatchmakingView: React.FC<MatchmakingViewProps> = ({
 
       {/* Search status & elapsed time */}
       <View style={styles.statusBox}>
-        <Text style={styles.statusTitle}>Searching for Opponent...</Text>
+        <Text style={styles.statusTitle}>{timedOut ? 'No match found' : 'Searching for Opponent...'}</Text>
         <Text style={styles.statusSubtitle}>
-          Finding an aspirant with matching ELO rating in {examName}
+          {timedOut ? 'Return home to try again.' : 'Finding an aspirant with matching Elo in ' + examName}
         </Text>
 
         <View style={styles.timerPill}>
@@ -149,7 +158,7 @@ export const MatchmakingView: React.FC<MatchmakingViewProps> = ({
       {/* Cancel CTA */}
       <View style={styles.footer}>
         <Button
-          title="Cancel Matchmaking"
+          title={timedOut ? 'Return Home' : 'Cancel Matchmaking'}
           onPress={onCancel}
           variant="secondary"
           size="md"

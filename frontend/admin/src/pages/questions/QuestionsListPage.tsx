@@ -159,7 +159,15 @@ export const QuestionsListPage: FC = () => {
 
     if (!API_CONFIG.USE_MOCK) {
       try {
-        await adminQuestionApi.bulkImport(parsedPreview);
+        const result = await adminQuestionApi.bulkImport(parsedPreview);
+        setUploadSuccess(result.total_imported > 0
+          ? "Imported " + result.total_imported + " of " + result.total_processed + " questions."
+          : null);
+        setParseError(result.errors?.join('\n') || null);
+        setJsonText('');
+        setParsedPreview(null);
+        void fetchLiveQuestions();
+        return;
       } catch (err: any) {
         setParseError(`Backend Import Error: ${err.message || 'Failed to persist to backend'}`);
         return;
@@ -339,7 +347,7 @@ export const QuestionsListPage: FC = () => {
                   Bulk Question Importer
                 </h3>
                 <p className="text-xs text-text-secondary mt-1">
-                  Upload or paste standard ExamArena JSON question array.
+                  Download the JSON template, enter the questions and answer key from your paper, then upload the file or paste the JSON. Use the exam name from the dashboard and fill in subject and topic for each question.
                 </p>
               </div>
               <button
@@ -391,7 +399,7 @@ export const QuestionsListPage: FC = () => {
               {parseError && (
                 <div className="flex items-start gap-2.5 p-3 rounded-lg bg-status-error/10 border border-status-error/30 text-status-error text-xs">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{parseError}</span>
+                  <span className="whitespace-pre-line">{parseError}</span>
                 </div>
               )}
 

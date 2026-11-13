@@ -27,6 +27,8 @@ type QuestionDTO struct {
 	NegativeMarks float64     `json:"negative_marks,omitempty"`
 	SourceYear    *string     `json:"source_year,omitempty"`
 	Options       []OptionDTO `json:"options"`
+	Subject       string      `json:"subject,omitempty"`
+	Topic         string      `json:"topic,omitempty"`
 	Topics        []string    `json:"topics,omitempty"`
 	CreatedAt     time.Time   `json:"created_at"`
 }
@@ -104,4 +106,3 @@ type BulkImportResponse struct {
 	TotalImported  int      `json:"total_imported"`
 	Errors         []string `json:"errors,omitempty"`
 }
-

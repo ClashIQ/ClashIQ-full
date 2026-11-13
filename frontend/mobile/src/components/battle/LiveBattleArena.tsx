@@ -63,7 +63,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
 
   const autoNextTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const isSocketConnected = battleSocket.getStatus() === 'connected' && !API_CONFIG.USE_MOCK;
+  const isSocketConnected = !API_CONFIG.USE_MOCK && !!battleSocket.getBattleId();
 
   // Real server-provided question override
   const [serverQuestion, setServerQuestion] = useState<BattleQuestion | null>(null);
@@ -207,6 +207,8 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
   // 2. Countdown timer loop (Authoritative monotonic deadline when connected, interval when offline)
   useEffect(() => {
     if (isAnswerLocked || isTimerExpired) return;
+
+    if (isSocketConnected && !serverDeadline) return;
 
     if (isSocketConnected && serverDeadline) {
       const interval = setInterval(() => {
@@ -356,7 +358,15 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
     }
   };
 
-  const timerRatio = Math.max(0, timeLeft / currentQuestion.timeLimitSeconds);
+  if (isSocketConnected && !serverQuestion) {
+    return (
+      <View style={styles.container}>
+        <Text style={styles.questionText}>Waiting for the battle to start…</Text>
+      </View>
+    );
+  }
+
+  const timerRatio = Math.max(0, timeLeft / activeQuestion.timeLimitSeconds);
   const isTimerCritical = timeLeft <= 5;
   const isRoundFinished = isAnswerLocked || isTimerExpired;
 

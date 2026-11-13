@@ -62,7 +62,9 @@ type ActiveBattleRoom struct {
 
 // rematchState tracks per-battle rematch requests.
 type rematchState struct {
-	requestedBy map[uuid.UUID]bool // userID -> requested
+	requestedBy map[uuid.UUID]bool
+	creating    bool
+	completed   bool
 }
 
 type BattleEngine struct {
@@ -106,9 +108,16 @@ func (e *BattleEngine) CreateBattleRoom(ctx context.Context, examID uuid.UUID, m
 	if mode == "CLASSIC_DUEL" {
 		count = 10
 	}
-	questions, err := e.questionRepo.GetRandomQuestionsForExam(ctx, examID, count, true)
-	if err != nil || len(questions) == 0 {
+	players := []uuid.UUID{p1ID}
+	if p2ID != BotUserID {
+		players = append(players, p2ID)
+	}
+	questions, err := e.questionRepo.GetRandomQuestionsForExam(ctx, examID, count, true, players...)
+	if err != nil {
 		return nil, fmt.Errorf("could not fetch questions for exam: %w", err)
+	}
+	if len(questions) == 0 {
+		return nil, fmt.Errorf("no published questions available for exam %s", examID)
 	}
 
 	var qIDs []uuid.UUID
@@ -183,11 +192,13 @@ func (e *BattleEngine) MarkPlayerReady(ctx context.Context, battleID, userID uui
 		room.P2.IsReady = true
 	}
 
-	bothReady := room.P1.IsReady && room.P2.IsReady
+	shouldStart := room.P1.IsReady && room.P2.IsReady && room.Status == "MATCHED"
+	if shouldStart {
+		room.Status = "STARTING"
+	}
 	room.mu.Unlock()
 
-	if bothReady && room.Status == "MATCHED" {
-		room.Status = "STARTING"
+	if shouldStart {
 		// 3-second countdown before delivering Q1
 		e.broadcast(battleID, "battle_starting", map[string]interface{}{
 			"battle_id":         battleID,
@@ -501,7 +512,6 @@ func (e *BattleEngine) completeBattle(ctx context.Context, battleID uuid.UUID) {
 	e.broadcast(battleID, "battle_completed", payload)
 }
 
-
 // ─── Bot Player ──────────────────────────────────────────────────────────────
 
 // RunBotPlayer starts a goroutine that plays automatically for the bot user in
@@ -609,42 +619,8 @@ func (e *BattleEngine) botAnswerLoop(battleID, botUserID uuid.UUID) {
 // RequestRematch is called when a player requests a rematch after a completed battle.
 // It notifies the opponent via a direct WS message.
 func (e *BattleEngine) RequestRematch(ctx context.Context, battleID, requesterID uuid.UUID) error {
-	// Look up the battle from the repository to get both player IDs & metadata
-	record, err := e.repo.GetBattleDetails(ctx, battleID)
-	if err != nil {
-		return err
-	}
-
-	e.rematchMu.Lock()
-	state, ok := e.rematch[battleID]
-	if !ok {
-		state = &rematchState{requestedBy: make(map[uuid.UUID]bool)}
-		e.rematch[battleID] = state
-	}
-	state.requestedBy[requesterID] = true
-	e.rematchMu.Unlock()
-
-	// Notify the opponent
-	opponentID := record.PlayerTwoID
-	if record.PlayerTwoID == requesterID {
-		opponentID = record.PlayerOneID
-	}
-
-	if e.sendToUser != nil {
-		e.sendToUser(opponentID, "rematch_requested", map[string]interface{}{
-			"battle_id":    battleID,
-			"requester_id": requesterID,
-		})
-	}
-
-	if opponentID == BotUserID {
-		time.AfterFunc(800*time.Millisecond, func() {
-			if e.createMatch != nil {
-				_, _ = e.AcceptRematch(context.Background(), battleID, BotUserID, e.createMatch)
-			}
-		})
-	}
-	return nil
+	_, err := e.AcceptRematch(ctx, battleID, requesterID, e.createMatch)
+	return err
 }
 
 // AcceptRematch is called when a player accepts the rematch. If the other player
@@ -655,18 +631,35 @@ func (e *BattleEngine) AcceptRematch(ctx context.Context, battleID, accepterID u
 		return nil, err
 	}
 
+	if record.Status != "COMPLETED" || (accepterID != record.PlayerOneID && accepterID != record.PlayerTwoID) {
+		return nil, fmt.Errorf("rematch requires a completed battle and a participating player")
+	}
 	e.rematchMu.Lock()
 	state, ok := e.rematch[battleID]
 	if !ok {
 		state = &rematchState{requestedBy: make(map[uuid.UUID]bool)}
 		e.rematch[battleID] = state
+		time.AfterFunc(2*time.Minute, func() {
+			e.rematchMu.Lock()
+			defer e.rematchMu.Unlock()
+			if e.rematch[battleID] == state && !state.creating {
+				delete(e.rematch, battleID)
+			}
+		})
+	}
+	if state.creating || state.completed || state.requestedBy[accepterID] {
+		e.rematchMu.Unlock()
+		return nil, nil
 	}
 	state.requestedBy[accepterID] = true
+	if record.PlayerOneID == BotUserID || record.PlayerTwoID == BotUserID {
+		state.requestedBy[BotUserID] = true
+	}
 
 	// Check if both players have requested / accepted
 	bothReady := state.requestedBy[record.PlayerOneID] && state.requestedBy[record.PlayerTwoID]
 	if bothReady {
-		delete(e.rematch, battleID)
+		state.creating = true
 	}
 	e.rematchMu.Unlock()
 
@@ -685,22 +678,31 @@ func (e *BattleEngine) AcceptRematch(ctx context.Context, battleID, accepterID u
 		return nil, nil
 	}
 
-	// Both players are ready — spawn new battle
-	newBattleID, err := createMatch(ctx, record.ExamID, record.GameMode, record.PlayerOneID, record.PlayerTwoID)
-	if err == nil && newBattleID != nil && (record.PlayerOneID == BotUserID || record.PlayerTwoID == BotUserID) {
-		go e.RunBotPlayer(*newBattleID, BotUserID)
+	var newBattleID *uuid.UUID
+	if createMatch != nil {
+		newBattleID, err = createMatch(ctx, record.ExamID, record.GameMode, record.PlayerOneID, record.PlayerTwoID)
 	}
-	if err != nil {
+	e.rematchMu.Lock()
+	state.creating = false
+	state.completed = err == nil && newBattleID != nil
+	if !state.completed {
+		delete(e.rematch, battleID)
+	}
+	e.rematchMu.Unlock()
+	if err != nil || newBattleID == nil {
+		if e.sendToUser != nil {
+			for _, player := range []uuid.UUID{record.PlayerOneID, record.PlayerTwoID} {
+				e.sendToUser(player, "rematch_failed", map[string]interface{}{"battle_id": battleID})
+			}
+		}
+		if err == nil {
+			err = fmt.Errorf("rematch could not create a battle")
+		}
 		return nil, err
 	}
-
-	// Notify both players with the new battle ID
-	e.broadcast(*newBattleID, "rematch_accepted", map[string]interface{}{
-		"old_battle_id": battleID,
-		"new_battle_id": newBattleID,
-		"exam_id":       record.ExamID,
-		"game_mode":     record.GameMode,
-	})
+	if record.PlayerOneID == BotUserID || record.PlayerTwoID == BotUserID {
+		go e.RunBotPlayer(*newBattleID, BotUserID)
+	}
 
 	// Also send to individual users since they may not be in the new room yet
 	if e.sendToUser != nil {
@@ -724,7 +726,14 @@ func (e *BattleEngine) DeclineRematch(ctx context.Context, battleID, declinerID 
 		return
 	}
 
+	if record.Status != "COMPLETED" || (declinerID != record.PlayerOneID && declinerID != record.PlayerTwoID) {
+		return
+	}
 	e.rematchMu.Lock()
+	if state := e.rematch[battleID]; state == nil || state.creating || state.completed {
+		e.rematchMu.Unlock()
+		return
+	}
 	delete(e.rematch, battleID)
 	e.rematchMu.Unlock()
 
@@ -735,7 +744,7 @@ func (e *BattleEngine) DeclineRematch(ctx context.Context, battleID, declinerID 
 
 	if e.sendToUser != nil {
 		e.sendToUser(opponentID, "rematch_declined", map[string]interface{}{
-			"battle_id":  battleID,
+			"battle_id":   battleID,
 			"declined_by": declinerID,
 		})
 	}

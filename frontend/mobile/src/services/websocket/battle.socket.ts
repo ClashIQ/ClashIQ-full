@@ -15,6 +15,7 @@ export class BattleSocketService {
   private ws: WebSocket | null = null;
   private status: SocketStatus = 'disconnected';
   private battleId: string | null = null;
+  private readyBattleId: string | null = null;
   private listeners: Map<string, Set<EventCallback>> = new Map();
   private statusListeners: Set<(status: SocketStatus) => void> = new Set();
   private reconnectAttempts = 0;
@@ -70,9 +71,8 @@ export class BattleSocketService {
 
         // Step 2: Join Battle Room immediately on open
         if (this.battleId) {
-          this.send('join_battle', {
-            battle_id: this.battleId,
-          });
+          this.send('join_battle', { battle_id: this.battleId });
+          if (this.readyBattleId === this.battleId) this.sendPlayerReady(this.battleId);
         }
       };
 
@@ -81,7 +81,9 @@ export class BattleSocketService {
           const data = JSON.parse(event.data);
           const eventType = data.event_type || data.type;
           if (eventType) {
-            this.dispatch(eventType, data);
+            this.dispatch(eventType, data.payload && typeof data.payload === 'object'
+              ? { ...data, ...data.payload }
+              : data);
           }
         } catch {
           // Ignore non-JSON frames
@@ -136,6 +138,7 @@ export class BattleSocketService {
   public sendPlayerReady(battleId?: string): void {
     const id = battleId || this.battleId;
     if (!id) return;
+    this.readyBattleId = id;
     this.send('player_ready', { battle_id: id });
   }
 
@@ -208,6 +211,7 @@ export class BattleSocketService {
   public disconnect(): void {
     this.cleanup();
     this.battleId = null;
+    this.readyBattleId = null;
     this.setStatus('disconnected');
   }
 

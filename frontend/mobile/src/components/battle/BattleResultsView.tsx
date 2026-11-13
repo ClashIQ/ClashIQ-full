@@ -64,18 +64,13 @@ export const BattleResultsView: React.FC<BattleResultsViewProps> = ({
   // Listen for WebSocket rematch events
   useEffect(() => {
     const unsubRequested = battleSocket.on<WSRematchRequestedPayload>('rematch_requested', (payload) => {
-      // If I already requested rematch, auto-accept immediately so both players start instantly!
-      if (rematchRequestedByMe) {
-        if (battleId) {
-          battleSocket.acceptRematch(battleId);
-        }
-      } else {
-        // Show pop-up to this player
+      if (payload.battle_id === battleId && !rematchRequestedByMe) {
         setIncomingRematchVisible(true);
       }
     });
 
     const unsubAccepted = battleSocket.on<WSRematchAcceptedPayload>('rematch_accepted', (payload) => {
+      if (payload.old_battle_id && payload.old_battle_id !== battleId) return;
       setIncomingRematchVisible(false);
       setRematchRequestedByMe(false);
       const newId = payload.new_battle_id || payload.battle_id;
@@ -86,14 +81,23 @@ export const BattleResultsView: React.FC<BattleResultsViewProps> = ({
       }
     });
 
-    const unsubDeclined = battleSocket.on<WSRematchDeclinedPayload>('rematch_declined', () => {
+    const unsubDeclined = battleSocket.on<WSRematchDeclinedPayload>('rematch_declined', (payload) => {
+      if (payload.battle_id !== battleId) return;
       setRematchRequestedByMe(false);
       setIncomingRematchVisible(false);
       setRematchStatusNotice(`${opponent.name} declined the rematch.`);
       setTimeout(() => setRematchStatusNotice(null), 4000);
     });
 
+    const unsubFailed = battleSocket.on<WSRematchDeclinedPayload>('rematch_failed', (payload) => {
+      if (payload.battle_id !== battleId) return;
+      setRematchRequestedByMe(false);
+      setIncomingRematchVisible(false);
+      setRematchStatusNotice('Could not start the rematch. Try again.');
+    });
+
     return () => {
+      unsubFailed();
       unsubRequested();
       unsubAccepted();
       unsubDeclined();

@@ -42,7 +42,6 @@ export default function BattleScreen() {
   const battleMode: BattleMode = (params.mode as BattleMode) === 'classic' ? 'classic' : 'quick';
   const battleType: BattleType = (params.type as BattleType) === 'friend' ? 'friend' : 'matchmaking';
   const examName = params.examName || user?.activeExamName || 'SSC CGL';
-  const activeExamId = user?.activeExamId || 'ssc_cgl';
 
   const currentPlayer: BattlePlayer = {
     id: user?.id || MOCK_CURRENT_USER.id,
@@ -129,7 +128,7 @@ export default function BattleScreen() {
 
   // Matchmaking cancelled by user
   const handleCancelMatchmaking = async () => {
-    if (ticketId && !API_CONFIG.USE_MOCK) {
+    if (!API_CONFIG.USE_MOCK) {
       try {
         await matchmakingApi.cancelQueue();
       } catch {
@@ -141,7 +140,7 @@ export default function BattleScreen() {
   };
 
   // Opponent found handler (from polling or fallback)
-  const handleMatchFound = async (matchData?: MatchFoundPayload) => {
+  const handleMatchFound = useCallback(async (matchData?: MatchFoundPayload) => {
     if (matchData?.battleId) {
       setCurrentBattleId(matchData.battleId);
       if (matchData.opponentName) {
@@ -162,7 +161,7 @@ export default function BattleScreen() {
       setOpponent(opp);
     }
     setStage('opponent_found');
-  };
+  }, []);
 
   // 3s countdown in OpponentFound finished -> start arena
   const handleCountdownComplete = () => {
@@ -201,21 +200,20 @@ export default function BattleScreen() {
   const handleRematchAccepted = async (newBattleId: string) => {
     setCurrentBattleId(newBattleId);
     setSessionResult(null);
-    try {
-      await battleSocket.connect(newBattleId);
-    } catch {
-      // Handled
-    }
+    if (!API_CONFIG.USE_MOCK) await battleSocket.connect(newBattleId);
     setStage('opponent_found');
   };
 
   // Play Again -> restart queue or duel
   const handlePlayAgain = () => {
     setSessionResult(null);
+    setTicketId(null);
+    battleSocket.disconnect();
     if (battleType === 'matchmaking') {
       setStage('matchmaking');
       joinLiveQueue();
     } else {
+      if (currentBattleId && !API_CONFIG.USE_MOCK) void battleSocket.connect(currentBattleId);
       setStage('opponent_found');
     }
   };
@@ -228,6 +226,7 @@ export default function BattleScreen() {
         <MatchmakingView
           mode={battleMode}
           examName={examName}
+          queued={Boolean(ticketId)}
           onCancel={handleCancelMatchmaking}
           onOpponentFound={handleMatchFound}
         />

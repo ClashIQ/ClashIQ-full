@@ -73,6 +73,7 @@ func (m *RedisQueueManager) Enqueue(ctx context.Context, examID, userID uuid.UUI
 	// We also store the member JSON so Dequeue can call ZREM directly (O(1)) instead
 	// of scanning all queue members with ZRANGE (O(n)).
 	pipe := m.client.TxPipeline()
+	pipe.Del(ctx, fmt.Sprintf("matchmaking:result:%s", userID.String()))
 	pipe.ZAdd(ctx, queueKey, goredis.Z{
 		Score:  float64(member.EnqueuedAt),
 		Member: string(memberJSON),
@@ -138,6 +139,33 @@ func (m *RedisQueueManager) GetQueueCandidates(ctx context.Context, queueKey str
 	return candidates, nil
 }
 
+// RemoveExpiredMember removes only the stale queue entry, preserving any newer tracker.
+func (m *RedisQueueManager) RemoveExpiredMember(ctx context.Context, queueKey string, member QueueMember) error {
+	return m.client.ZRem(ctx, queueKey, member.rawJSON).Err()
+}
+
+func (m *RedisQueueManager) ClaimBotCandidate(ctx context.Context, queueKey string, member QueueMember) error {
+	tracker := m.UserTrackerKey(member.UserID)
+	return m.client.Watch(ctx, func(tx *goredis.Tx) error {
+		raw, err := tx.HGet(ctx, tracker, "member_json").Result()
+		if errors.Is(err, goredis.Nil) || (err == nil && raw != member.rawJSON) {
+			if err := m.RemoveExpiredMember(ctx, queueKey, member); err != nil {
+				return err
+			}
+			return ErrNotQueued
+		}
+		if err != nil {
+			return err
+		}
+		_, err = tx.TxPipelined(ctx, func(pipe goredis.Pipeliner) error {
+			pipe.ZRem(ctx, queueKey, member.rawJSON)
+			pipe.Del(ctx, tracker)
+			return nil
+		})
+		return err
+	}, tracker)
+}
+
 // RemoveCandidates atomically removes two matched players from the queue using their
 // rawJSON (the exact sorted-set member value) — no additional ZRANGE scan needed.
 func (m *RedisQueueManager) RemoveCandidates(ctx context.Context, queueKey string, p1, p2 QueueMember) {
@@ -177,4 +205,3 @@ func (m *RedisQueueManager) CheckMatchedBattle(ctx context.Context, userID uuid.
 
 	return &bID, &oppID, nil
 }
-
