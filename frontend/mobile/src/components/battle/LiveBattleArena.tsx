@@ -60,6 +60,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
   // Opponent simulation states for this round
   const [opponentAnswered, setOpponentAnswered] = useState(false);
   const [opponentGotCorrect, setOpponentGotCorrect] = useState(false);
+  const [liveRoundResult, setLiveRoundResult] = useState<WSQuestionResultPayload | null>(null);
 
   const autoNextTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -105,10 +106,13 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
       setIsAnswerLocked(false);
       setIsTimerExpired(false);
       setOpponentAnswered(false);
+      setLiveRoundResult(null);
+      setCurrentQIndex(qNum - 1);
     });
 
     const unsubOpponent = battleSocket.on<WSOpponentProgressPayload>('opponent_progress', (payload) => {
-      if (payload.opponent_answered || payload.answered) {
+      const recipientId = payload.opponent_id || payload.opponentId;
+      if (recipientId === player.id && (payload.opponent_answered || payload.answered)) {
         setOpponentAnswered(true);
       }
     });
@@ -126,7 +130,11 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
       setPlayerScore(myScore);
       setOpponentScore(oppScore);
       setOpponentGotCorrect(oppCorrect);
-      setOpponentAnswered(true);
+      setLiveRoundResult(payload);
+      if (myResult) {
+        setSelectedOptionId(myResult.selected_option ?? null);
+        setIsTimerExpired(!myResult.selected_option);
+      }
 
       const correctOptId = payload.correct_option_id || payload.correctOptionId || '';
       const explanation = payload.explanation || '';
@@ -158,7 +166,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
       const finalOppScore = payload.opponentScore ?? (isP1 ? payload.p2_final_score : payload.p1_final_score) ?? 0;
       const ratingChange = payload.ratingChange ?? (isP1 ? payload.p1_rating_change : payload.p2_rating_change) ?? 0;
       const newRating = payload.newRating ?? (isP1 ? payload.p1_new_rating : payload.p2_new_rating) ?? player.rating;
-      const xpEarned = payload.xpEarned ?? payload.xp_earned ?? 0;
+      const xpEarned = (isP1 ? payload.p1_xp_earned : payload.p2_xp_earned) ?? payload.xpEarned ?? payload.xp_earned ?? 0;
 
       onFinish({
         winner,
@@ -397,6 +405,11 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
   const timerRatio = Math.max(0, timeLeft / activeQuestion.timeLimitSeconds);
   const isTimerCritical = timeLeft <= 5;
   const isRoundFinished = isAnswerLocked || isTimerExpired;
+  const showRoundResult = isLiveBattle ? liveRoundResult !== null : isRoundFinished;
+  const opponentResult = liveRoundResult?.p1_result?.user_id === player.id
+    ? liveRoundResult?.p2_result
+    : liveRoundResult?.p1_result;
+  const opponentName = opponent.name.split(' ')[0];
 
   return (
     <ScrollView
@@ -412,7 +425,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
           </View>
           <View>
             <Text style={styles.playerNameText}>{player.name.split(' ')[0]} (You)</Text>
-            <Text style={styles.scoreNumber}>{playerScore}</Text>
+            <Text style={styles.scoreNumber}>{playerScore.toFixed(2)}</Text>
           </View>
         </View>
 
@@ -429,7 +442,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
           <View style={{ alignItems: 'flex-end' }}>
             <Text style={styles.playerNameText}>{opponent.name.split(' ')[0]}</Text>
             <Text style={[styles.scoreNumber, { color: Colors.status.error }]}>
-              {opponentScore}
+              {opponentScore.toFixed(2)}
             </Text>
           </View>
           <View style={[styles.miniAvatar, { borderColor: Colors.status.error }]}>
@@ -446,7 +459,9 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
           color={opponentAnswered ? Colors.status.warning : Colors.text.muted}
         />
         <Text style={styles.opponentStatusText}>
-          {opponentAnswered
+          {showRoundResult && isLiveBattle
+            ? (currentQIndex + 1 < questions.length ? 'Next question coming up…' : 'Finalizing results…')
+            : opponentAnswered
             ? `${opponent.name.split(' ')[0]} locked their answer!`
             : `${opponent.name.split(' ')[0]} is thinking...`}
         </Text>
@@ -498,8 +513,8 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
           const isSelected = selectedOptionId === opt.id;
 
           const isCorrectAnswer = opt.isCorrect;
-          const isSelectedWrong = isRoundFinished && isSelected && !opt.isCorrect;
-          const isDimmed = isRoundFinished && !opt.isCorrect && !isSelected;
+          const isSelectedWrong = showRoundResult && isSelected && !opt.isCorrect;
+          const isDimmed = showRoundResult && !opt.isCorrect && !isSelected;
 
           return (
             <Pressable
@@ -508,8 +523,8 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
               onPress={() => handleOptionPress(opt.id)}
               style={({ pressed }) => [
                 styles.optionCard,
-                !isRoundFinished && isSelected && styles.optionCardSelected,
-                isRoundFinished && isCorrectAnswer && styles.optionCardCorrect,
+                !showRoundResult && isSelected && styles.optionCardSelected,
+                showRoundResult && isCorrectAnswer && styles.optionCardCorrect,
                 isSelectedWrong && styles.optionCardIncorrect,
                 isDimmed && styles.optionCardDimmed,
                 pressed && !isRoundFinished && { opacity: 0.8 },
@@ -519,16 +534,16 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
               <View
                 style={[
                   styles.optionBadge,
-                  !isRoundFinished && isSelected && styles.optionBadgeSelected,
-                  isRoundFinished && isCorrectAnswer && styles.optionBadgeCorrect,
+                  !showRoundResult && isSelected && styles.optionBadgeSelected,
+                  showRoundResult && isCorrectAnswer && styles.optionBadgeCorrect,
                   isSelectedWrong && styles.optionBadgeIncorrect,
                 ]}
               >
                 <Text
                   style={[
                     styles.optionBadgeText,
-                    (!isRoundFinished && isSelected) ||
-                    (isRoundFinished && (isCorrectAnswer || isSelectedWrong))
+                    (!showRoundResult && isSelected) ||
+                    (showRoundResult && (isCorrectAnswer || isSelectedWrong))
                       ? styles.optionBadgeTextSelected
                       : null,
                   ]}
@@ -541,14 +556,14 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
               <Text
                 style={[
                   styles.optionText,
-                  isRoundFinished && isCorrectAnswer ? { color: Colors.text.primary } : null,
+                  showRoundResult && isCorrectAnswer ? { color: Colors.text.primary } : null,
                 ]}
               >
                 {opt.text}
               </Text>
 
               {/* Status Icons */}
-              {isRoundFinished && isCorrectAnswer && (
+              {showRoundResult && isCorrectAnswer && (
                 <Ionicons name="checkmark-circle" size={20} color={Colors.status.success} />
               )}
               {isSelectedWrong && (
@@ -559,8 +574,14 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
         })}
       </View>
 
+      {isLiveBattle && isRoundFinished && !showRoundResult && (
+        <Text style={styles.oppResultText}>
+          {isTimerExpired ? 'Time is up. Waiting for the result…' : 'Answer locked. Waiting for the result…'}
+        </Text>
+      )}
+
       {/* Round Result Feedback Banner */}
-      {isRoundFinished && (
+      {showRoundResult && (
         <View style={styles.roundFeedbackCard}>
           <View style={styles.feedbackRow}>
             {selectedOptionId &&
@@ -568,7 +589,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
               <View style={styles.feedbackStatus}>
                 <Ionicons name="checkmark-circle" size={18} color={Colors.status.success} />
                 <Text style={[styles.feedbackTitle, { color: Colors.status.success }]}>
-                  You answered correctly! (+1 pt)
+                  {isLiveBattle ? 'Correct answer!' : 'You answered correctly! (+1 pt)'}
                 </Text>
               </View>
             ) : isTimerExpired ? (
@@ -588,8 +609,10 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
             )}
 
             <Text style={styles.oppResultText}>
-              {opponentGotCorrect
-                ? `${opponent.name.split(' ')[0]} was correct (+1 pt)`
+              {isLiveBattle && !opponentResult?.selected_option
+                ? `${opponentName} did not answer`
+                : opponentGotCorrect
+                ? `${opponentName} answered correctly`
                 : `${opponent.name.split(' ')[0]} got it wrong`}
             </Text>
           </View>

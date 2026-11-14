@@ -67,7 +67,8 @@ type BattleCompletedPayload struct {
 	P2RatingChange int        `json:"p2_rating_change"`
 	P1NewRating    int        `json:"p1_new_rating"`
 	P2NewRating    int        `json:"p2_new_rating"`
-	XPEarned       int        `json:"xp_earned"`
+	P1XP           int        `json:"p1_xp_earned"`
+	P2XP           int        `json:"p2_xp_earned"`
 }
 
 type BattleHistoryItem struct {

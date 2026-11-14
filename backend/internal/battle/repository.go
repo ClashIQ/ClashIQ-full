@@ -125,7 +125,7 @@ func (r *pgRepository) FinalizeBattle(ctx context.Context, battleID uuid.UUID, w
 		p2     uuid.UUID
 		examID uuid.UUID
 	)
-	err = tx.QueryRow(ctx, "SELECT player_one_id, player_two_id, exam_id FROM battles WHERE id = $1", battleID).Scan(&p1, &p2, &examID)
+	err = tx.QueryRow(ctx, "SELECT player_one_id, player_two_id, exam_id FROM battles WHERE id = $1 AND status <> 'COMPLETED' FOR UPDATE", battleID).Scan(&p1, &p2, &examID)
 	if err != nil {
 		return err
 	}
@@ -158,7 +158,9 @@ func (r *pgRepository) FinalizeBattle(ctx context.Context, battleID uuid.UUID, w
 		    updated_at = now()
 		WHERE user_id = $5 AND exam_id = $6
 	`
-	_, _ = tx.Exec(ctx, updateP1, p1Delta, p1Win, p1Loss, p1Draw, p1, examID)
+	if _, err := tx.Exec(ctx, updateP1, p1Delta, p1Win, p1Loss, p1Draw, p1, examID); err != nil {
+		return err
+	}
 
 	// 4. Update User Ratings & Streaks for P2
 	p2Win := winnerID != nil && *winnerID == p2
@@ -177,33 +179,24 @@ func (r *pgRepository) FinalizeBattle(ctx context.Context, battleID uuid.UUID, w
 		    updated_at = now()
 		WHERE user_id = $5 AND exam_id = $6
 	`
-	_, _ = tx.Exec(ctx, updateP2, p2Delta, p2Win, p2Loss, p2Draw, p2, examID)
+	if _, err := tx.Exec(ctx, updateP2, p2Delta, p2Win, p2Loss, p2Draw, p2, examID); err != nil {
+		return err
+	}
 
 	// 5. Award XP (Winner: 100 XP, Draw: 50 XP, Loss: 25 XP)
-	p1XP := 25
-	if p1Win {
-		p1XP = 100
-	} else if p1Draw {
-		p1XP = 50
-	}
-
-	p2XP := 25
-	if p2Win {
-		p2XP = 100
-	} else if p2Draw {
-		p2XP = 50
-	}
-
-	// Update user_xp for P1 & P2
 	updateXP := `
-		UPDATE user_xp
-		SET total_xp = total_xp + $2,
-		    current_level = 1 + CAST((total_xp + $2) / 500 AS INTEGER),
-		    updated_at = now()
-		WHERE user_id = $1
-	`
-	_, _ = tx.Exec(ctx, updateXP, p1, p1XP)
-	_, _ = tx.Exec(ctx, updateXP, p2, p2XP)
+        INSERT INTO user_xp (user_id, total_xp, current_level)
+        VALUES ($1, $2, 1 + ($2::bigint / 500))
+        ON CONFLICT (user_id) DO UPDATE
+        SET total_xp = user_xp.total_xp + EXCLUDED.total_xp,
+            current_level = 1 + (user_xp.total_xp + EXCLUDED.total_xp) / 500,
+            updated_at = now()
+    `
+	for _, userID := range []uuid.UUID{p1, p2} {
+		if _, err := tx.Exec(ctx, updateXP, userID, battleXP(winnerID, userID)); err != nil {
+			return err
+		}
+	}
 
 	return tx.Commit(ctx)
 }
@@ -255,4 +248,3 @@ func (r *pgRepository) GetBattleHistory(ctx context.Context, userID uuid.UUID, l
 
 	return history, nil
 }
-

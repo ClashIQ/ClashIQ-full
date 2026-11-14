@@ -32,10 +32,11 @@ func (r *pgRepository) GetProfile(ctx context.Context, userID uuid.UUID) (*Profi
 	query := `
 		SELECT 
 			u.id, u.name, u.email, u.phone, u.is_email_verified, u.is_phone_verified,
-			u.avatar_url, u.preferred_language, u.xp, u.level,
+			u.avatar_url, u.preferred_language, COALESCE(ux.total_xp, u.xp), COALESCE(ux.current_level, u.level),
 			e.id, e.name, e.category,
 			COALESCE(ur.rating, 1200), COALESCE(ur.win_streak, 0)
 		FROM users u
+        LEFT JOIN user_xp ux ON ux.user_id = u.id
 		LEFT JOIN exams e ON u.active_exam_id = e.id AND e.status = 'ACTIVE'
 		LEFT JOIN user_ratings ur ON ur.user_id = u.id AND ur.exam_id = e.id
 		WHERE u.id = $1
@@ -153,4 +154,3 @@ func (r *pgRepository) SwitchActiveExam(ctx context.Context, userID, examID uuid
 		Message:      "Active exam successfully changed. Matchmaking queues refreshed.",
 	}, nil
 }
-

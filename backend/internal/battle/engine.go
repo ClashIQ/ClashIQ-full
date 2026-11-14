@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"math/rand"
 	"sync"
@@ -460,6 +461,16 @@ func (e *BattleEngine) gradePlayerAnswer(p *PlayerState, qID, correctOptID uuid.
 	return summary
 }
 
+func battleXP(winnerID *uuid.UUID, userID uuid.UUID) int {
+	if winnerID == nil {
+		return 50
+	}
+	if *winnerID == userID {
+		return 100
+	}
+	return 25
+}
+
 func averageResponseSeconds(player *PlayerState) float64 {
 	if player.AnswerCount == 0 {
 		return 0
@@ -520,12 +531,17 @@ func (e *BattleEngine) completeBattle(ctx context.Context, battleID uuid.UUID) {
 		P2RatingChange: deltaP2,
 		P1NewRating:    newP1,
 		P2NewRating:    newP2,
-		XPEarned:       100,
+		P1XP:           battleXP(winnerID, room.P1.UserID),
+		P2XP:           battleXP(winnerID, room.P2.UserID),
 	}
 	room.mu.Unlock()
 
 	// Persist to PostgreSQL
-	_ = e.repo.FinalizeBattle(ctx, battleID, winnerID, room.P1.CurrentScore, room.P2.CurrentScore, deltaP1, deltaP2)
+	if err := e.repo.FinalizeBattle(ctx, battleID, winnerID, payload.P1FinalScore, payload.P2FinalScore, deltaP1, deltaP2); err != nil {
+		log.Printf("Could not finalize battle %s: %v", battleID, err)
+		payload.P1XP = 0
+		payload.P2XP = 0
+	}
 
 	// Broadcast battle_completed
 	e.broadcast(battleID, "battle_completed", payload)

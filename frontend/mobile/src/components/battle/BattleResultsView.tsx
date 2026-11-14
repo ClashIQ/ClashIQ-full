@@ -243,11 +243,11 @@ export const BattleResultsView: React.FC<BattleResultsViewProps> = ({
         {/* Metric 1: Final Score */}
         <View style={styles.statRow}>
           <Text style={[styles.statValue, { color: Colors.accent.blue }]}>
-            {result.playerScore} pts
+            {result.playerScore.toFixed(2)} pts
           </Text>
           <Text style={styles.statLabel}>Final Score</Text>
           <Text style={[styles.statValue, { color: Colors.status.error }]}>
-            {result.opponentScore} pts
+            {result.opponentScore.toFixed(2)} pts
           </Text>
         </View>
 

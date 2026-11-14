@@ -456,6 +456,8 @@ export interface WSBattleCompletedPayload {
   p2_rating_change: number;
   p1_new_rating: number;
   p2_new_rating: number;
+  p1_xp_earned?: number;
+  p2_xp_earned?: number;
   xp_earned: number;
   // Normalized fallbacks
   battleId?: string;

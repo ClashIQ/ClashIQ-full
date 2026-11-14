@@ -242,7 +242,7 @@ export default function ProfileScreen() {
                   <View style={styles.historyLeft}>
                     <Text style={styles.historyOppName}>vs {item.opponent.name}</Text>
                     <Text style={styles.historyMeta}>
-                      {item.mode.toUpperCase()} DUEL • {item.userScore}-{item.opponentScore}
+                      {item.mode.toUpperCase()} DUEL • {item.userScore.toFixed(2)}-{item.opponentScore.toFixed(2)}
                     </Text>
                   </View>
                   <View style={styles.historyRight}>

@@ -27,7 +27,7 @@ type BattleStage = 'matchmaking' | 'opponent_found' | 'arena' | 'results';
 
 export default function BattleScreen() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const params = useLocalSearchParams<{
     mode?: string;
     type?: string;
@@ -173,6 +173,7 @@ export default function BattleScreen() {
   const handleArenaFinish = (result: BattleSessionResult) => {
     setSessionResult(result);
     setStage('results');
+    if (!API_CONFIG.USE_MOCK) void refreshUser();
   };
 
   // Surrender / Quit prompt
