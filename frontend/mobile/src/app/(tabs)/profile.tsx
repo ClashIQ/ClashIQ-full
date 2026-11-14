@@ -56,7 +56,7 @@ export default function ProfileScreen() {
   }, []);
 
   const handleSignOut = () => {
-    Alert.alert('Sign Out', 'Are you sure you want to log out of ExamArena?', [
+    Alert.alert('Sign Out', 'Are you sure you want to log out of ClashIQ?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Sign Out',

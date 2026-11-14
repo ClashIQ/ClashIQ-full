@@ -64,7 +64,7 @@ export const DashboardPage: FC = () => {
               Live Production Backend Connected
             </div>
             <h1 className="text-2xl md:text-3xl font-bold text-text-primary">
-              ExamArena Administration Console
+              ClashIQ Administration Console
             </h1>
             <p className="mt-2 text-sm text-text-secondary max-w-2xl leading-relaxed">
               Centralized administrative dashboard for managing Indian competitive exam categories (SSC, Railway, Banking, State), question banks, real-time battle sessions, and student performance metrics.

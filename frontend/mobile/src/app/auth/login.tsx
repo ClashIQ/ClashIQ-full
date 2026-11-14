@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Image,
   StyleSheet,
   Text,
   View,
@@ -90,13 +91,17 @@ export default function LoginScreen() {
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.header}>
-            <View style={styles.mark}>
-              <Text style={styles.markText}>C</Text>
-              <Ionicons name="flash" size={36} color={Colors.accent.blue} />
-              <Text style={styles.markText}>Q</Text>
-            </View>
-            <Text style={styles.title}>Clash<Text style={styles.gold}>IQ</Text></Text>
-            <Text style={styles.tagline}>Think. Compete. Conquer.</Text>
+            <Image
+              source={require('../../../assets/images/icon.png')}
+              style={styles.mark}
+              resizeMode="contain"
+            />
+            <Image
+              source={require('../../../assets/images/wordmark.png')}
+              style={styles.brandWordmark}
+              resizeMode="contain"
+              accessibilityLabel="ClashIQ. Think. Compete. Conquer."
+            />
             <Text style={styles.welcome}>Welcome Back</Text>
             <Text style={styles.subtitle}>Continue your competitive journey</Text>
           </View>
@@ -245,11 +250,8 @@ const styles = StyleSheet.create({
   topRings: { top: -174, left: -125 },
   bottomRings: { bottom: -178, right: -122 },
   header: { alignItems: 'center' },
-  mark: { flexDirection: 'row', alignItems: 'center' },
-  markText: { fontSize: 45, fontWeight: '900', color: Colors.text.primary },
-  title: { fontSize: 50, fontWeight: '900', color: Colors.text.primary },
-  gold: { color: Colors.accent.blue },
-  tagline: { ...Typography.caption, color: Colors.text.secondary, letterSpacing: 3 },
+  mark: { width: 60, height: 60 },
+  brandWordmark: { width: 240, height: 101 },
   welcome: { ...Typography.h1, color: Colors.text.primary, marginTop: Spacing[4], textAlign: 'center' },
   subtitle: { ...Typography.bodyLg, color: Colors.text.secondary, textAlign: 'center' },
   divider: { flexDirection: 'row', alignItems: 'center', gap: Spacing[3] },

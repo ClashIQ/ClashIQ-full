@@ -187,7 +187,7 @@ export async function apiClient<T>(
 
     const readableMessage = isNetworkDown
       ? `Cannot connect to backend server at ${API_CONFIG.BASE_URL}. Please ensure your Go backend is running on port 8080.`
-      : (error?.message || 'Unable to connect to ExamArena servers.');
+      : (error?.message || 'Unable to connect to ClashIQ servers.');
 
     throw new ApiError(
       readableMessage,

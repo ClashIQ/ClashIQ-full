@@ -7,7 +7,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   }
   return {
     ...config,
-    name: config.name ?? 'ExamArena',
+    name: config.name ?? 'ClashIQ',
     slug: config.slug ?? 'examarena',
     ios: { ...config.ios, bundleIdentifier: 'com.examarena.app' },
     plugins: [

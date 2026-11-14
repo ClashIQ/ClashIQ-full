@@ -1,6 +1,7 @@
 import React from 'react';
 import { View } from 'react-native';
 import { DarkTheme, ThemeProvider, Stack } from 'expo-router';
+import { Head } from 'expo-router/head';
 import { StatusBar } from 'expo-status-bar';
 import { Colors } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
@@ -62,7 +63,13 @@ export default function RootLayout() {
   return (
     <AuthProvider>
       <ThemeProvider value={ExamArenaTheme}>
-        <RootNavigationLayout />
+        <>
+          <Head>
+            <title>ClashIQ</title>
+            <link rel="icon" href="/favicon.ico" />
+          </Head>
+          <RootNavigationLayout />
+        </>
       </ThemeProvider>
     </AuthProvider>
   );

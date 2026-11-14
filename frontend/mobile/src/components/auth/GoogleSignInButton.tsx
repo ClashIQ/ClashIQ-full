@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
 import { signInWithGoogle } from '@/services/auth/google';
 import { GoogleSignInFrame, useGoogleSession, type GoogleSignInButtonProps } from './GoogleSignIn.shared';
@@ -38,9 +39,12 @@ export function GoogleSignInButton(props: GoogleSignInButtonProps) {
         activeOpacity={0.85}
       >
         {busy ? <ActivityIndicator color={isDark ? '#FFFFFF' : '#342017'} /> : (
-          <Text style={[styles.label, isDark && styles.darkLabel]}>
-            {mode === 'signin' ? 'Sign in with Google' : 'Continue with Google'}
-          </Text>
+          <>
+            <Ionicons name="logo-google" size={18} color={isDark ? Colors.text.primary : '#4285F4'} />
+            <Text style={[styles.label, isDark && styles.darkLabel]}>
+              {mode === 'signin' ? 'Sign in with Google' : 'Continue with Google'}
+            </Text>
+          </>
         )}
       </TouchableOpacity>
     </GoogleSignInFrame>
@@ -49,7 +53,8 @@ export function GoogleSignInButton(props: GoogleSignInButtonProps) {
 
 const styles = StyleSheet.create({
   button: {
-    height: 50, borderRadius: Radius.full, alignItems: 'center', justifyContent: 'center',
+    height: 50, borderRadius: Radius.full, flexDirection: 'row', gap: Spacing[2],
+    alignItems: 'center', justifyContent: 'center',
     paddingHorizontal: Spacing[4], borderWidth: 1, backgroundColor: '#FFFFFF', borderColor: '#E5E7EB',
   },
   dark: { backgroundColor: Colors.background.secondary, borderColor: Colors.border.default },

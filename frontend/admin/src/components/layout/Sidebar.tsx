@@ -7,7 +7,6 @@ import {
   Users,
   Swords,
   BarChart3,
-  Shield,
 } from 'lucide-react';
 
 interface NavItem {
@@ -30,12 +29,12 @@ export const Sidebar: FC = () => {
     <aside className="w-[280px] bg-admin-bg border-r border-admin-border flex flex-col h-screen shrink-0">
       {/* Brand Header */}
       <div className="h-16 flex items-center px-6 border-b border-admin-border gap-3">
-        <div className="w-9 h-9 rounded-lg bg-accent-blue/15 border border-accent-blue/40 flex items-center justify-center text-accent-blue">
-          <Shield className="w-5 h-5" />
+        <div className="w-9 h-9 rounded-lg bg-accent-blue/15 border border-accent-blue/40 flex items-center justify-center">
+          <img src="/favicon.png" alt="" className="w-7 h-7 rounded-md object-cover" />
         </div>
         <div>
           <h1 className="font-bold text-base text-text-primary leading-tight">
-            ExamArena
+            ClashIQ
           </h1>
           <span className="text-[11px] font-semibold tracking-wider text-accent-blue uppercase">
             Admin Console

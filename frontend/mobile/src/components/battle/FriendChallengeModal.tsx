@@ -178,7 +178,7 @@ export const FriendChallengeModal: React.FC<FriendChallengeModalProps> = ({
   const handleShareCode = async () => {
     try {
       await Share.share({
-        message: `Challenge me in ExamArena! Use my private challenge room code: ${generatedCode} to battle on ${activeExamName} syllabus.`,
+        message: `Challenge me in ClashIQ! Use my private challenge room code: ${generatedCode} to battle on ${activeExamName} syllabus.`,
       });
     } catch {
       // Ignored

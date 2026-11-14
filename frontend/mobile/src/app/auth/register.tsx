@@ -120,7 +120,7 @@ export default function RegisterScreen() {
               <Ionicons name="person-add" size={28} color={Colors.accent.purple} />
             </View>
             <Badge label="START YOUR JOURNEY" variant="blue" />
-            <Text style={styles.title}>Join ExamArena</Text>
+            <Text style={styles.title}>Join ClashIQ</Text>
             <Text style={styles.subtitle}>
               Compete with lakhs of aspirants, track accuracy, and boost your exam scores
             </Text>
