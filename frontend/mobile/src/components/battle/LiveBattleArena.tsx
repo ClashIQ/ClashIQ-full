@@ -423,8 +423,8 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
           <View style={[styles.miniAvatar, { borderColor: Colors.accent.blue }]}>
             <Text style={styles.miniAvatarText}>{player.avatarInitials}</Text>
           </View>
-          <View>
-            <Text style={styles.playerNameText}>{player.name.split(' ')[0]} (You)</Text>
+          <View style={styles.playerDetails}>
+            <Text style={styles.playerNameText} numberOfLines={1}>{player.name.split(' ')[0]} (You)</Text>
             <Text style={styles.scoreNumber}>{playerScore.toFixed(2)}</Text>
           </View>
         </View>
@@ -439,8 +439,8 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
 
         {/* Opponent */}
         <View style={[styles.playerScoreCol, { alignItems: 'flex-end' }]}>
-          <View style={{ alignItems: 'flex-end' }}>
-            <Text style={styles.playerNameText}>{opponent.name.split(' ')[0]}</Text>
+          <View style={styles.opponentDetails}>
+            <Text style={styles.playerNameText} numberOfLines={1}>{opponent.name.split(' ')[0]}</Text>
             <Text style={[styles.scoreNumber, { color: Colors.status.error }]}>
               {opponentScore.toFixed(2)}
             </Text>
@@ -651,7 +651,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     backgroundColor: Colors.background.secondary,
     paddingVertical: Spacing[3],
-    paddingHorizontal: Spacing[4],
+    paddingHorizontal: Spacing[2],
     borderRadius: Radius.lg,
     borderWidth: 1.5,
     borderColor: Colors.border.default,
@@ -660,6 +660,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing[2],
+    flex: 1,
+    minWidth: 0,
+  },
+  playerDetails: {
+    flex: 1,
+    minWidth: 0,
+  },
+  opponentDetails: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'flex-end',
   },
   miniAvatar: {
     width: 36,
@@ -689,6 +700,7 @@ const styles = StyleSheet.create({
   },
   roundInfoBox: {
     alignItems: 'center',
+    marginHorizontal: Spacing[1],
   },
   roundLabel: {
     ...Typography.caption,

@@ -4,11 +4,14 @@ import {
   Text,
   View,
   Modal,
-  SafeAreaView,
   Pressable,
   TextInput,
   Share,
+  ScrollView,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
 import { Badge } from '@/components/common/Badge';
@@ -299,8 +302,18 @@ export const FriendChallengeModal: React.FC<FriendChallengeModalProps> = ({
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={styles.modalOverlay}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.keyboardAvoiding}
+      >
+        <View style={styles.modalOverlay}>
         <SafeAreaView style={styles.modalContainer}>
+          <ScrollView
+            style={styles.modalScroll}
+            contentContainerStyle={styles.modalScrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
           <View style={styles.modalCard}>
             {/* Modal Header */}
             <View style={styles.modalHeader}>
@@ -576,13 +589,18 @@ export const FriendChallengeModal: React.FC<FriendChallengeModalProps> = ({
               </View>
             )}
           </View>
+          </ScrollView>
         </SafeAreaView>
-      </View>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };
 
 const styles = StyleSheet.create({
+  keyboardAvoiding: {
+    flex: 1,
+  },
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(5, 8, 16, 0.88)',
@@ -593,6 +611,14 @@ const styles = StyleSheet.create({
   modalContainer: {
     width: '100%',
     maxWidth: 420,
+    maxHeight: '100%',
+  },
+  modalScroll: {
+    flexGrow: 0,
+  },
+  modalScrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
   },
   modalCard: {
     backgroundColor: Colors.background.secondary,

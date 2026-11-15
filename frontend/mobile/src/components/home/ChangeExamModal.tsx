@@ -6,8 +6,8 @@ import {
   Modal,
   Pressable,
   ScrollView,
-  SafeAreaView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
 import type { ExamOption } from '@/types/dashboard.types';
@@ -138,6 +138,7 @@ const styles = StyleSheet.create({
     maxHeight: '80%',
   },
   sheet: {
+    flexShrink: 1,
     padding: Spacing[4],
     gap: Spacing[4],
   },

@@ -4,7 +4,6 @@ import {
   StyleSheet,
   Text,
   View,
-  SafeAreaView,
   TextInput,
   TouchableOpacity,
   ActivityIndicator,
@@ -13,6 +12,7 @@ import {
   ScrollView,
   Alert,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
@@ -80,10 +80,18 @@ export default function LoginScreen() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="light" />
-      <View pointerEvents="none" style={[styles.rings, styles.topRings]} />
-      <View pointerEvents="none" style={[styles.rings, styles.bottomRings]} />
+      <View pointerEvents="none" style={styles.decorationLayer}>
+        <View style={[styles.rings, styles.topRings]} />
+        <View style={[styles.rings, styles.bottomRings]} />
+      </View>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={
+          Platform.OS === 'ios'
+            ? 'padding'
+            : Platform.OS === 'android'
+            ? 'height'
+            : undefined
+        }
         style={styles.container}
       >
         <ScrollView
@@ -228,13 +236,21 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
+  decorationLayer: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    overflow: 'hidden',
+  },
   scrollContent: {
     width: '100%',
     maxWidth: 600,
     alignSelf: 'center',
     flexGrow: 1,
     justifyContent: 'center',
-    paddingHorizontal: Spacing[6],
+    paddingHorizontal: Spacing[4],
     paddingVertical: Spacing[6],
     gap: Spacing[3],
   },

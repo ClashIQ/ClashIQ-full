@@ -3,11 +3,11 @@ import {
   StyleSheet,
   Text,
   View,
-  SafeAreaView,
   ScrollView,
   TouchableOpacity,
   Alert,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
@@ -83,7 +83,7 @@ export default function ProfileScreen() {
     .toUpperCase();
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
       <ScrollView
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
@@ -338,12 +338,14 @@ const styles = StyleSheet.create({
   },
   profileDetails: {
     flex: 1,
+    minWidth: 0,
     gap: 3,
   },
   userName: {
     color: Colors.text.primary,
     fontSize: Typography.h3.fontSize,
     fontWeight: '700',
+    flexShrink: 1,
   },
   emailRow: {
     flexDirection: 'row',
@@ -354,6 +356,7 @@ const styles = StyleSheet.create({
   userEmail: {
     color: Colors.text.secondary,
     fontSize: Typography.caption.fontSize,
+    flexShrink: 1,
   },
   verifiedPill: {
     flexDirection: 'row',

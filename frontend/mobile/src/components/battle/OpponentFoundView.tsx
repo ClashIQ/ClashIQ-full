@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, ScrollView } from 'react-native';
 import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
 import { Badge } from '@/components/common/Badge';
 import type { BattlePlayer, BattleMode } from '@/types/battle.types';
@@ -38,7 +38,11 @@ export const OpponentFoundView: React.FC<OpponentFoundViewProps> = ({
   const isClassic = mode === 'classic';
 
   return (
-    <View style={styles.container}>
+    <ScrollView
+      style={styles.scrollView}
+      contentContainerStyle={styles.container}
+      showsVerticalScrollIndicator={false}
+    >
       {/* Top Banner */}
       <View style={styles.topBanner}>
         <Badge
@@ -93,13 +97,16 @@ export const OpponentFoundView: React.FC<OpponentFoundViewProps> = ({
           Speed and accuracy determine your rating!
         </Text>
       </View>
-    </View>
+    </ScrollView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  scrollView: {
     flex: 1,
+  },
+  container: {
+    flexGrow: 1,
     paddingHorizontal: Spacing[4],
     paddingVertical: Spacing[6],
     justifyContent: 'space-between',
@@ -133,7 +140,9 @@ const styles = StyleSheet.create({
   playerCard: {
     alignItems: 'center',
     gap: Spacing[1],
-    width: 110,
+    flex: 1,
+    minWidth: 0,
+    maxWidth: 110,
   },
   avatar: {
     width: 64,

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { StyleSheet, Text, View, ActivityIndicator } from 'react-native';
+import { StyleSheet, Text, View, ActivityIndicator, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
 import { Badge } from '@/components/common/Badge';
@@ -116,7 +116,11 @@ export const MatchmakingView: React.FC<MatchmakingViewProps> = ({
   };
 
   return (
-    <View style={styles.container}>
+    <ScrollView
+      style={styles.scrollView}
+      contentContainerStyle={styles.container}
+      showsVerticalScrollIndicator={false}
+    >
       {/* Target Specs Badges */}
       <View style={styles.badgesRow}>
         <Badge label={examName} variant="blue" />
@@ -165,13 +169,16 @@ export const MatchmakingView: React.FC<MatchmakingViewProps> = ({
           icon={<Ionicons name="close" size={16} color={Colors.accent.blue} />}
         />
       </View>
-    </View>
+    </ScrollView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  scrollView: {
     flex: 1,
+  },
+  container: {
+    flexGrow: 1,
     paddingHorizontal: Spacing[4],
     paddingVertical: Spacing[6],
     alignItems: 'center',

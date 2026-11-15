@@ -2,9 +2,9 @@ import React, { useState, useEffect } from 'react';
 import {
   StyleSheet,
   ScrollView,
-  SafeAreaView,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Colors, Spacing } from '@/constants/theme';
@@ -167,7 +167,7 @@ export default function HomeDashboardScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
       <StatusBar style="light" />
 
       <ScrollView
@@ -175,10 +175,7 @@ export default function HomeDashboardScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* 1. Profile Header */}
-        <ProfileHeader profile={profile} />
-
-        {/* 2. Active Exam Card */}
+        {/* Keep the current exam and its switch action near the top of the dashboard. */}
         <ActiveExamCard
           examName={profile.activeExamName}
           category={profile.activeExamCategory}
@@ -186,7 +183,9 @@ export default function HomeDashboardScreen() {
           onChangeExam={handleChangeExam}
         />
 
-        {/* 3. Battle Modes */}
+        <ProfileHeader profile={profile} />
+
+        {/* Battle Modes */}
         <BattleModesSection
           modes={mockBattleModes}
           onStartBattle={handleStartBattle}

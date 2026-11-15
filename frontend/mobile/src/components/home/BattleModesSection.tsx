@@ -148,8 +148,10 @@ const styles = StyleSheet.create({
   },
   sectionHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: Spacing[1],
     paddingHorizontal: 2,
   },
   titleRow: {
@@ -185,6 +187,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing[3],
+    flex: 1,
+    minWidth: 0,
   },
   iconCircle: {
     width: 38,
@@ -197,6 +201,7 @@ const styles = StyleSheet.create({
     color: Colors.text.primary,
     fontSize: Typography.h3.fontSize - 1,
     fontWeight: '700',
+    flexShrink: 1,
   },
   modeSubtitle: {
     color: Colors.text.secondary,

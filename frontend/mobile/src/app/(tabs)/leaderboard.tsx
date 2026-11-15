@@ -3,11 +3,11 @@ import {
   StyleSheet,
   Text,
   View,
-  SafeAreaView,
   ScrollView,
   Pressable,
   ActivityIndicator,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
 import { Badge } from '@/components/common/Badge';
@@ -92,7 +92,7 @@ export default function LeaderboardScreen() {
   ];
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
       <ScrollView
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
@@ -229,7 +229,7 @@ export default function LeaderboardScreen() {
                 <View style={styles.myRankCircle}>
                   <Text style={styles.myRankNum}>#42</Text>
                 </View>
-                <View>
+                <View style={styles.currentUserInfo}>
                   <Text style={styles.myName}>{user?.name || 'Ravi Kumar'} (You)</Text>
                   <Text style={styles.myStats}>
                     {user?.activeExamName || 'SSC CGL'} • Top 15%
@@ -318,6 +318,7 @@ const styles = StyleSheet.create({
   },
   scopeBtn: {
     flex: 1,
+    minWidth: 0,
     paddingVertical: Spacing[2] + 2,
     alignItems: 'center',
     borderRadius: Radius.sm,
@@ -329,6 +330,8 @@ const styles = StyleSheet.create({
     color: Colors.text.secondary,
     fontSize: Typography.caption.fontSize,
     fontWeight: '600',
+    textAlign: 'center',
+    flexShrink: 1,
   },
   scopeTextActive: {
     color: '#FFFFFF',
@@ -444,6 +447,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing[3],
+    flex: 1,
+    minWidth: 0,
+  },
+  currentUserInfo: {
+    flex: 1,
+    minWidth: 0,
   },
   myRankCircle: {
     width: 38,
@@ -462,6 +471,7 @@ const styles = StyleSheet.create({
     color: Colors.text.primary,
     fontSize: Typography.body.fontSize,
     fontWeight: '700',
+    flexShrink: 1,
   },
   myStats: {
     color: Colors.accent.blueLight,

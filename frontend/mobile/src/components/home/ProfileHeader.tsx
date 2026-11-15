@@ -139,8 +139,10 @@ const styles = StyleSheet.create({
   },
   xpLabelRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: Spacing[2],
   },
   xpInfoLeft: {
     flexDirection: 'row',
@@ -155,6 +157,8 @@ const styles = StyleSheet.create({
   xpNumbers: {
     color: Colors.text.muted,
     fontSize: Typography.caption.fontSize,
+    flexShrink: 1,
+    textAlign: 'right',
   },
   currentXp: {
     color: Colors.accent.blueLight,

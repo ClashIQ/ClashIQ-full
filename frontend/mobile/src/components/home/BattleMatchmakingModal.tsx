@@ -4,9 +4,10 @@ import {
   Text,
   View,
   Modal,
-  SafeAreaView,
   Pressable,
+  ScrollView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
 import { Button } from '@/components/common/Button';
@@ -69,6 +70,10 @@ export const BattleMatchmakingModal: React.FC<BattleMatchmakingModalProps> = ({
     >
       <View style={styles.overlay}>
         <SafeAreaView style={styles.container}>
+          <ScrollView
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
+          >
           <View style={styles.card}>
             {/* Header */}
             <View style={styles.header}>
@@ -163,6 +168,7 @@ export const BattleMatchmakingModal: React.FC<BattleMatchmakingModalProps> = ({
               size="md"
             />
           </View>
+          </ScrollView>
         </SafeAreaView>
       </View>
     </Modal>
@@ -180,6 +186,11 @@ const styles = StyleSheet.create({
   container: {
     width: '100%',
     maxWidth: 400,
+    maxHeight: '100%',
+  },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
   },
   card: {
     backgroundColor: Colors.background.secondary,

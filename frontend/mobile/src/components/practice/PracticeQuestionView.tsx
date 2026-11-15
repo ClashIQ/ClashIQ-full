@@ -281,6 +281,7 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     color: Colors.accent.blue,
     fontWeight: '700',
+    flexShrink: 0,
   },
   metaDot: {
     color: Colors.text.muted,
@@ -288,6 +289,7 @@ const styles = StyleSheet.create({
   metaTopic: {
     ...Typography.caption,
     color: Colors.text.muted,
+    flexShrink: 1,
   },
   questionCard: {
     backgroundColor: Colors.background.secondary,

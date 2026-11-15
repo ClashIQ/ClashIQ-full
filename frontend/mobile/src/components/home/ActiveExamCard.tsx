@@ -29,12 +29,14 @@ export const ActiveExamCard: React.FC<ActiveExamCardProps> = ({
 
         <Pressable
           onPress={onChangeExam}
+          accessibilityRole="button"
+          accessibilityLabel="Change Exam Type"
           style={({ pressed }) => [
             styles.changeBtn,
             pressed && { opacity: 0.8 },
           ]}
         >
-          <Text style={styles.changeBtnText}>Change Exam</Text>
+          <Text style={styles.changeBtnText}>Change Exam Type</Text>
           <Ionicons name="chevron-forward" size={13} color={Colors.accent.blue} />
         </Pressable>
       </View>
@@ -76,14 +78,17 @@ const styles = StyleSheet.create({
   },
   headerRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: Spacing[2],
   },
   changeBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    paddingVertical: 4,
+    minHeight: 44,
+    marginLeft: 'auto',
     paddingHorizontal: Spacing[2],
     backgroundColor: 'rgba(242, 170, 96, 0.1)',
     borderRadius: Radius.sm,
@@ -111,8 +116,10 @@ const styles = StyleSheet.create({
   },
   footerRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: Spacing[2],
     paddingTop: Spacing[2],
     borderTopWidth: 1,
     borderTopColor: 'rgba(255, 255, 255, 0.05)',
@@ -121,10 +128,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    flex: 1,
+    minWidth: 0,
   },
   targetText: {
     color: Colors.text.secondary,
     fontSize: Typography.caption.fontSize,
+    flexShrink: 1,
   },
   targetHighlight: {
     color: Colors.status.warning,
@@ -134,6 +144,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    marginLeft: 'auto',
   },
   greenDot: {
     width: 6,
