@@ -100,8 +100,8 @@ export default function LoginScreen() {
         >
           <View style={styles.header}>
             <Image
-              source={require('../../../assets/images/icon.png')}
-              style={styles.mark}
+              source={require('../../../assets/images/bolt-brain-mascot.png')}
+              style={styles.mascot}
               resizeMode="contain"
             />
             <Image
@@ -210,14 +210,14 @@ export default function LoginScreen() {
             {/* Demo / Offline Bypass (Only visible in Dev / Mock mode) */}
             {(API_CONFIG.USE_MOCK || __DEV__) && (
               <TouchableOpacity onPress={handleSkipToDemo} style={styles.demoBtn}>
-                <Text style={styles.demoText}>Continue in Demo / Offline Mode →</Text>
+                <Text style={styles.demoText}>Continue in Demo / Offline Mode â†’</Text>
               </TouchableOpacity>
             )}
           </View>
 
           {/* Footer: Register link */}
           <View style={styles.footer}>
-            <Text style={styles.footerText}>Don’t have an account?</Text>
+            <Text style={styles.footerText}>Donâ€™t have an account?</Text>
             <TouchableOpacity onPress={() => router.push('/auth/register' as any)}>
               <Text style={styles.footerLink}>Create Account</Text>
             </TouchableOpacity>
@@ -266,7 +266,7 @@ const styles = StyleSheet.create({
   topRings: { top: -174, left: -125 },
   bottomRings: { bottom: -178, right: -122 },
   header: { alignItems: 'center' },
-  mark: { width: 60, height: 60 },
+  mascot: { width: 132, height: 132 },
   brandWordmark: { width: 240, height: 101 },
   welcome: { ...Typography.h1, color: Colors.text.primary, marginTop: Spacing[4], textAlign: 'center' },
   subtitle: { ...Typography.bodyLg, color: Colors.text.secondary, textAlign: 'center' },

@@ -1,5 +1,5 @@
-import React from 'react';
-import { View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AppState, Platform, View } from 'react-native';
 import { DarkTheme, ThemeProvider, Stack } from 'expo-router';
 import { Head } from 'expo-router/head';
 import { StatusBar } from 'expo-status-bar';
@@ -7,6 +7,9 @@ import { Colors } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { UnverifiedEmailBanner } from '@/components/auth/UnverifiedEmailBanner';
 import { EmailVerificationModal } from '@/components/auth/EmailVerificationModal';
+import { BrainClashSplash, holdNativeSplash } from '@/components/common/BrainClashSplash';
+
+holdNativeSplash();
 
 const ExamArenaTheme = {
   ...DarkTheme,
@@ -23,6 +26,25 @@ const ExamArenaTheme = {
 };
 
 function RootNavigationLayout() {
+  const [splash, setSplash] = useState({ run: 0, visible: Platform.OS !== 'web' });
+  const finishSplash = useCallback(() => {
+    setSplash((current) => current.run === splash.run ? { ...current, visible: false } : current);
+  }, [splash.run]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+
+    let wasBackgrounded = AppState.currentState === 'background';
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'background') wasBackgrounded = true;
+      if (state === 'active' && wasBackgrounded) {
+        wasBackgrounded = false;
+        setSplash((current) => ({ run: current.run + 1, visible: true }));
+      }
+    });
+
+    return () => subscription.remove();
+  }, []);
   const {
     isVerificationModalVisible,
     verificationEmail,
@@ -55,6 +77,7 @@ function RootNavigationLayout() {
         onClose={closeVerificationModal}
         onSuccess={closeVerificationModal}
       />
+      {splash.visible && <BrainClashSplash key={splash.run} onFinish={finishSplash} />}
     </View>
   );
 }
