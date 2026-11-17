@@ -5,28 +5,28 @@
 
 export const Colors = {
   background: {
-    primary: '#160C08',
-    secondary: '#23130D',
-    tertiary: '#342017',
+    primary: '#150D09',
+    secondary: '#22140E',
+    tertiary: '#352015',
   },
   accent: {
     blue: '#F2AA60',
-    blueLight: '#FFC88C',
-    purple: '#D68B60',
-    purpleLight: '#EAB18F',
+    blueLight: '#FFC482',
+    purple: '#DE925B',
+    purpleLight: '#F4BF91',
   },
   status: {
-    success: '#10B981',
-    error: '#EF4444',
-    warning: '#F59E0B',
+    success: '#79CA94',
+    error: '#F58A80',
+    warning: '#F6B76C',
   },
   text: {
-    primary: '#FFF1E4',
-    secondary: '#D8BBAC',
-    muted: '#B49889',
+    primary: '#FFF3E8',
+    secondary: '#D8BCAB',
+    muted: '#B89B89',
   },
   border: {
-    default: '#674331',
+    default: '#513225',
     focus: '#F2AA60',
   },
 } as const;
@@ -69,3 +69,4 @@ export default {
   Radius,
   Typography,
 };
+

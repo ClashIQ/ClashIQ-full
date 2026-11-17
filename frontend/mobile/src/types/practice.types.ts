@@ -1,6 +1,7 @@
 export type DifficultyLevel = 'EASY' | 'MEDIUM' | 'HARD';
 
 export interface QuestionOption {
+  id?: string;
   label: string; // 'A' | 'B' | 'C' | 'D'
   text: string;
   is_correct: boolean;

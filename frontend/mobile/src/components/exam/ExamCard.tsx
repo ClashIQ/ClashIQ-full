@@ -40,10 +40,10 @@ export const ExamCard: React.FC<ExamCardProps> = ({ exam, isSelected, onPress })
         </Text>
         <View style={styles.meta}>
           <Badge label={exam.category === 'StateGovt' ? 'State Govt' : exam.category} variant={badgeVariant} style={styles.catBadge} />
-          <Ionicons name="people-outline" size={12} color={Colors.text.muted} />
-          <Text style={styles.metaText}>{exam.estimatedAspirants} aspirants</Text>
-          <Ionicons name="book-outline" size={12} color={Colors.text.muted} />
-          <Text style={styles.metaText}>{exam.subjectsCount} subjects</Text>
+          {!!exam.estimatedAspirants && <Ionicons name="people-outline" size={12} color={Colors.text.muted} />}
+          {!!exam.estimatedAspirants && <Text style={styles.metaText}>{exam.estimatedAspirants} aspirants</Text>}
+          {exam.subjectsCount > 0 && <Ionicons name="book-outline" size={12} color={Colors.text.muted} />}
+          {exam.subjectsCount > 0 && <Text style={styles.metaText}>{exam.subjectsCount} subjects</Text>}
         </View>
       </View>
 
@@ -134,3 +134,4 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.accent.blue,
   },
 });
+

@@ -9,6 +9,8 @@ import { OpponentFoundView } from '@/components/battle/OpponentFoundView';
 import { LiveBattleArena } from '@/components/battle/LiveBattleArena';
 import { BattleResultsView } from '@/components/battle/BattleResultsView';
 import { useAuth } from '@/context/AuthContext';
+import { DailyStreak } from '@/components/home/DailyStreak';
+import { practiceApi } from '@/services/api/practice.api';
 import { matchmakingApi } from '@/services/api/matchmaking.api';
 import { battleSocket } from '@/services/websocket/battle.socket';
 import { API_CONFIG } from '@/constants/config';
@@ -73,6 +75,8 @@ export default function BattleScreen() {
   );
 
   const [sessionResult, setSessionResult] = useState<BattleSessionResult | null>(null);
+
+  const [streak, setStreak] = useState<Awaited<ReturnType<typeof practiceApi.getStreak>>>();
 
   // Live queue ticket id
   const [ticketId, setTicketId] = useState<string | null>(null);
@@ -174,7 +178,15 @@ export default function BattleScreen() {
   const handleArenaFinish = (result: BattleSessionResult) => {
     setSessionResult(result);
     setStage('results');
-    if (!API_CONFIG.USE_MOCK) void refreshUser();
+    setStreak(undefined);
+    if (!API_CONFIG.USE_MOCK) {
+      void refreshUser();
+      if (currentBattleId) {
+        void practiceApi.getStreak().then(activity => {
+          if (activity.first_activity_id === currentBattleId) setStreak(activity);
+        }).catch(() => {});
+      }
+    }
   };
 
   // Surrender / Quit prompt
@@ -255,6 +267,10 @@ export default function BattleScreen() {
           onFinish={handleArenaFinish}
           onQuit={handleQuitArena}
         />
+      )}
+
+      {stage === 'results' && sessionResult && streak && streak.first_activity_id === currentBattleId && (
+        <DailyStreak {...streak} celebrate />
       )}
 
       {stage === 'results' && sessionResult && (

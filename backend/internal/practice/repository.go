@@ -17,6 +17,7 @@ var (
 )
 
 type Repository interface {
+	GetStreak(ctx context.Context, userID uuid.UUID) (*StreakResponse, error)
 	CreateSession(ctx context.Context, userID, examID uuid.UUID, subjectID, topicID *uuid.UUID, count int) (*PracticeSessionDTO, []uuid.UUID, error)
 	GetSession(ctx context.Context, sessionID uuid.UUID) (*PracticeSessionDTO, error)
 	RecordAnswer(ctx context.Context, sessionID, questionID uuid.UUID, optID *uuid.UUID, val *string, isCorrect bool, responseTimeMS int) error
@@ -61,14 +62,17 @@ func (r *pgRepository) CreateSession(ctx context.Context, userID, examID uuid.UU
 		SELECT q.id
 		FROM questions q
 		INNER JOIN exam_questions eq ON eq.question_id = q.id
-		LEFT JOIN question_topics qt ON qt.question_id = q.id
+		
 		WHERE eq.exam_id = $1
 		  AND q.status = 'PUBLISHED'
-		  AND ($2::uuid IS NULL OR qt.topic_id = $2)
+		  AND (($2::uuid IS NULL AND $4::uuid IS NULL) OR EXISTS (
+ SELECT 1 FROM question_topics qt JOIN topics t ON t.id=qt.topic_id
+ WHERE qt.question_id=q.id AND ($2::uuid IS NULL OR t.id=$2)
+ AND ($4::uuid IS NULL OR t.subject_id=$4)))
 		ORDER BY RANDOM()
 		LIMIT $3
 	`
-	rows, err := tx.Query(ctx, selectQuestions, examID, topicID, count)
+	rows, err := tx.Query(ctx, selectQuestions, examID, topicID, count, subjectID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -81,6 +85,18 @@ func (r *pgRepository) CreateSession(ctx context.Context, userID, examID uuid.UU
 			return nil, nil, err
 		}
 		questionIDs = append(questionIDs, qid)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	if len(questionIDs) == 0 {
+		return nil, nil, ErrNoQuestionsAvailable
+	}
+	if len(questionIDs) != count {
+		if _, err := tx.Exec(ctx, "UPDATE practice_sessions SET total_questions = $2 WHERE id = $1", sessionID, len(questionIDs)); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -178,7 +194,7 @@ func (r *pgRepository) CompleteSession(ctx context.Context, sessionID, userID uu
 	query := `
 		UPDATE practice_sessions
 		SET completed_at = now()
-		WHERE id = $1 AND user_id = $2
+		WHERE id = $1 AND user_id = $2 AND completed_at IS NULL
 		RETURNING total_questions, correct_answers, completed_at
 	`
 	var (
@@ -187,6 +203,10 @@ func (r *pgRepository) CompleteSession(ctx context.Context, sessionID, userID uu
 		completedAt time.Time
 	)
 	err = tx.QueryRow(ctx, query, sessionID, userID).Scan(&total, &correct, &completedAt)
+	firstCompletion := err == nil
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = tx.QueryRow(ctx, "SELECT total_questions, correct_answers, completed_at FROM practice_sessions WHERE id=$1 AND user_id=$2", sessionID, userID).Scan(&total, &correct, &completedAt)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +218,7 @@ func (r *pgRepository) CompleteSession(ctx context.Context, sessionID, userID uu
 
 	// Calculate XP earned: 10 XP per correct practice answer
 	xpEarned := correct * 10
-	if xpEarned > 0 {
+	if xpEarned > 0 && firstCompletion {
 		// Log XP transaction
 		xpTxQuery := `
 			INSERT INTO xp_transactions (user_id, amount, source, reference_id)
@@ -231,3 +251,33 @@ func (r *pgRepository) CompleteSession(ctx context.Context, sessionID, userID uu
 	}, nil
 }
 
+func (r *pgRepository) GetStreak(ctx context.Context, userID uuid.UUID) (*StreakResponse, error) {
+	const query = `
+		WITH calendar AS (SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date AS today),
+		activity AS (
+			SELECT p.id, p.completed_at, (p.completed_at AT TIME ZONE 'Asia/Kolkata')::date AS day
+			FROM practice_sessions p
+			WHERE p.user_id = $1 AND p.completed_at IS NOT NULL AND p.total_questions > 0
+			  AND (SELECT count(DISTINCT a.question_id) FROM practice_answers a WHERE a.session_id = p.id) >= p.total_questions
+			UNION ALL
+			SELECT b.id, b.completed_at, (b.completed_at AT TIME ZONE 'Asia/Kolkata')::date
+			FROM battles b
+			WHERE (b.player_one_id = $1 OR b.player_two_id = $1)
+			  AND b.player_two_id IS NOT NULL AND b.status = 'COMPLETED' AND b.completed_at IS NOT NULL
+			  AND EXISTS (
+				SELECT 1 FROM battle_answers a WHERE a.battle_id = b.id AND a.user_id = $1
+				  AND (a.selected_option_id IS NOT NULL OR a.selected_value IS NOT NULL)
+			  )
+		),
+		days AS (SELECT DISTINCT day FROM activity, calendar WHERE day <= today),
+		ranked AS (SELECT day, row_number() OVER (ORDER BY day DESC)::int AS position FROM days)
+		SELECT to_char(today, 'YYYY-MM-DD'),
+			(SELECT count(*) FROM ranked WHERE day = (SELECT max(day) FROM days) - (position - 1) AND (SELECT max(day) FROM days) >= today - 1),
+			ARRAY(SELECT to_char(day, 'YYYY-MM-DD') FROM days WHERE day >= today - 6 ORDER BY day),
+			COALESCE((SELECT id::text FROM activity WHERE day = today ORDER BY completed_at, id LIMIT 1), '')
+		FROM calendar
+	`
+	var streak StreakResponse
+	err := r.db.QueryRow(ctx, query, userID).Scan(&streak.Today, &streak.Count, &streak.Days, &streak.FirstActivityID)
+	return &streak, err
+}

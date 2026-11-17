@@ -23,11 +23,11 @@ type PracticeSessionDTO struct {
 }
 
 type NextQuestionResponse struct {
-	SessionID            uuid.UUID             `json:"session_id"`
-	QuestionIndex        int                   `json:"question_index"`
-	TotalQuestions       int                   `json:"total_questions"`
-	Question             *question.QuestionDTO `json:"question"`
-	RemainingInSession   int                   `json:"remaining_in_session"`
+	SessionID          uuid.UUID             `json:"session_id"`
+	QuestionIndex      int                   `json:"question_index"`
+	TotalQuestions     int                   `json:"total_questions"`
+	Question           *question.QuestionDTO `json:"question"`
+	RemainingInSession int                   `json:"remaining_in_session"`
 }
 
 type SubmitAnswerRequest struct {
@@ -53,3 +53,9 @@ type PracticeSummaryResponse struct {
 	CompletedAt     time.Time `json:"completed_at"`
 }
 
+type StreakResponse struct {
+	Today           string   `json:"today"`
+	Count           int      `json:"count"`
+	Days            []string `json:"days"`
+	FirstActivityID string   `json:"first_activity_id"`
+}

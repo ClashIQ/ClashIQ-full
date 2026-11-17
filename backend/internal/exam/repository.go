@@ -90,6 +90,27 @@ func (r *pgRepository) GetExamSubjects(ctx context.Context, examID uuid.UUID) ([
 		}
 		subjects = append(subjects, s)
 	}
+	rows.Close()
+	for i := range subjects {
+		topicRows, err := r.db.Query(ctx, `SELECT t.id, t.name FROM topics t WHERE t.subject_id=$1 AND EXISTS (SELECT 1 FROM question_topics qt JOIN exam_questions eq ON eq.question_id=qt.question_id JOIN questions q ON q.id=qt.question_id WHERE qt.topic_id=t.id AND eq.exam_id=$2 AND q.status='PUBLISHED') ORDER BY t.name`, subjects[i].ID, examID)
+		if err != nil {
+			return nil, err
+		}
+		subjects[i].Topics = []TopicDTO{}
+		for topicRows.Next() {
+			var topic TopicDTO
+			if err := topicRows.Scan(&topic.ID, &topic.Name); err != nil {
+				topicRows.Close()
+				return nil, err
+			}
+			subjects[i].Topics = append(subjects[i].Topics, topic)
+		}
+		err = topicRows.Err()
+		topicRows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
 	return subjects, nil
 }
 
@@ -116,4 +137,3 @@ func (r *pgRepository) GetExamSections(ctx context.Context, examID uuid.UUID) ([
 	}
 	return sections, nil
 }
-

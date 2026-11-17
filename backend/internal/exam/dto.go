@@ -15,10 +15,16 @@ type CategoryGroupDTO struct {
 	Exams    []ExamDTO `json:"exams"`
 }
 
+type TopicDTO struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
 type SubjectDTO struct {
-	ID          uuid.UUID `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
+	Topics      []TopicDTO `json:"topics"`
+	ID          uuid.UUID  `json:"id"`
+	Name        string     `json:"name"`
+	Description string     `json:"description"`
 }
 
 type SectionDTO struct {
@@ -28,4 +34,3 @@ type SectionDTO struct {
 	Description string    `json:"description"`
 	SortOrder   int       `json:"sort_order"`
 }
-

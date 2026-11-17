@@ -24,6 +24,7 @@ func (h *Handler) Routes(authMW func(http.Handler) http.Handler) chi.Router {
 
 	r.Use(authMW)
 	r.Post("/start", h.StartSession)
+	r.Get("/streak", h.GetStreak)
 	r.Get("/{id}/next", h.GetNextQuestion)
 	r.Post("/{id}/answer", h.SubmitAnswer)
 	r.Post("/{id}/complete", h.CompleteSession)
@@ -126,4 +127,18 @@ func (h *Handler) CompleteSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response.JSON(w, http.StatusOK, summary)
+}
+
+func (h *Handler) GetStreak(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.GetUserID(r.Context())
+	if !ok {
+		response.Error(w, http.StatusUnauthorized, "UNAUTHORIZED", "Missing user identity")
+		return
+	}
+	streak, err := h.service.GetStreak(r.Context(), userID)
+	if err != nil {
+		response.Error(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not load practice streak")
+		return
+	}
+	response.JSON(w, http.StatusOK, streak)
 }

@@ -14,6 +14,7 @@ var (
 )
 
 type Service interface {
+	GetStreak(ctx context.Context, userID uuid.UUID) (*StreakResponse, error)
 	StartSession(ctx context.Context, userID uuid.UUID, req StartPracticeRequest) (*PracticeSessionDTO, error)
 	GetNextQuestion(ctx context.Context, sessionID uuid.UUID) (*NextQuestionResponse, error)
 	SubmitAnswer(ctx context.Context, sessionID uuid.UUID, req SubmitAnswerRequest) (*AnswerResultResponse, error)
@@ -126,3 +127,6 @@ func (s *practiceService) CompleteSession(ctx context.Context, sessionID, userID
 	return s.repo.CompleteSession(ctx, sessionID, userID)
 }
 
+func (s *practiceService) GetStreak(ctx context.Context, userID uuid.UUID) (*StreakResponse, error) {
+	return s.repo.GetStreak(ctx, userID)
+}

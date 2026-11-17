@@ -133,6 +133,7 @@ export interface ExamDto {
 }
 
 export interface ExamSubjectDto {
+  topics?: { id: string; name: string }[];
   id: string;
   examId: string;
   name: string;

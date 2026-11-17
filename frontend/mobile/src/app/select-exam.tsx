@@ -50,7 +50,7 @@ export default function SelectExamScreen() {
     params.currentExamId || user?.activeExamId || ''
   );
 
-  const [examsList, setExamsList] = useState<Exam[]>(EXAMS);
+  const [examsList, setExamsList] = useState<Exam[]>(API_CONFIG.USE_MOCK ? EXAMS : []);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -112,35 +112,17 @@ export default function SelectExamScreen() {
               shortName: (e.slug || e.code || e.name || 'EXAM').toUpperCase(),
               category,
               description: e.description || `Comprehensive syllabus, live duels and practice for ${e.name}`,
-              subjectsCount: e.subjects?.length || 4,
-              estimatedAspirants: '25L+',
+              subjectsCount: e.subjects?.length || 0,
+              estimatedAspirants: '',
               languages: e.languages && e.languages.length > 0 ? e.languages : ['English', 'Hindi'],
-              isPopular: true,
+              isPopular: false,
             };
           });
 
-          // Merge: Remote exams from backend take precedence,
-          // while preserving all other exam categories so Railway, Banking, and State Govt remain full!
-          const examMap = new Map<string, Exam>();
-          EXAMS.forEach((item) => {
-            const key = item.name.toLowerCase().replace(/[\s-_]+/g, '');
-            examMap.set(key, item);
-          });
-
-          mappedRemoteExams.forEach((remote) => {
-            const key = remote.name.toLowerCase().replace(/[\s-_]+/g, '');
-            const existing = examMap.get(key);
-            examMap.set(key, {
-              ...existing,
-              ...remote,
-              id: remote.id,
-            });
-          });
-
-          setExamsList(Array.from(examMap.values()));
-        }
+          setExamsList(mappedRemoteExams);
+        } else { setErrorMessage("Could not load the live exam catalog. Please reopen this screen to retry."); }
       } catch (err: any) {
-        setErrorMessage('Unable to sync live exam catalog. Showing local catalog.');
+        setErrorMessage('Could not load the live exam catalog. Check your connection.');
       } finally {
         setIsLoading(false);
       }
@@ -158,7 +140,7 @@ export default function SelectExamScreen() {
   );
 
   const selectedExam = useMemo<Exam | undefined>(
-    () => examsList.find((e) => e.id === selectedExamId) || getExamById(selectedExamId),
+    () => examsList.find((e) => e.id === selectedExamId) || (API_CONFIG.USE_MOCK ? getExamById(selectedExamId) : undefined),
     [examsList, selectedExamId]
   );
 
@@ -422,3 +404,5 @@ const styles = StyleSheet.create({
     color: Colors.text.muted,
   },
 });
+
+

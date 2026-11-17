@@ -17,7 +17,7 @@ interface PracticeQuestionViewProps {
   question: Question;
   currentIndex: number;
   totalQuestions: number;
-  onAnswerSubmitted: (isCorrect: boolean, selectedOptionLabel: string) => void;
+  onAnswerSubmitted: (isCorrect: boolean, selectedOptionLabel: string) => void | Promise<void>;
   onNextQuestion: () => void;
   onQuit: () => void;
 }
@@ -32,24 +32,28 @@ export const PracticeQuestionView: React.FC<PracticeQuestionViewProps> = ({
 }) => {
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
   const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
+  const [saving, setSaving] = useState(false);
 
   const progress = (currentIndex + 1) / totalQuestions;
   const isLastQuestion = currentIndex + 1 >= totalQuestions;
 
-  const handleSubmit = () => {
-    if (!selectedLabel || isSubmitted) return;
+  const handleSubmit = async () => {
+    if (!selectedLabel || isSubmitted || saving) return;
 
     const chosenOption = question.options.find((opt) => opt.label === selectedLabel);
     const isCorrect = chosenOption?.is_correct ?? false;
 
-    setIsSubmitted(true);
-    onAnswerSubmitted(isCorrect, selectedLabel);
+    setSaving(true);
+    try {
+      await onAnswerSubmitted(isCorrect, selectedLabel);
+      setIsSubmitted(true);
+    } catch {
+      setIsSubmitted(false);
+    } finally { setSaving(false); }
   };
 
   const handleNext = () => {
     // Reset local question state
-    setSelectedLabel(null);
-    setIsSubmitted(false);
     onNextQuestion();
   };
 
@@ -111,7 +115,7 @@ export const PracticeQuestionView: React.FC<PracticeQuestionViewProps> = ({
           return (
             <Pressable
               key={option.label}
-              disabled={isSubmitted}
+              disabled={isSubmitted || saving}
               onPress={() => setSelectedLabel(option.label)}
               style={({ pressed }) => [
                 styles.optionCard,
@@ -166,9 +170,9 @@ export const PracticeQuestionView: React.FC<PracticeQuestionViewProps> = ({
       {/* Submit / Action Button */}
       {!isSubmitted ? (
         <Button
-          title="Submit Answer"
+          title={saving ? "Saving answer…" : "Check answer"}
           onPress={handleSubmit}
-          disabled={!selectedLabel}
+          disabled={!selectedLabel || saving}
           variant="primary"
           size="lg"
           icon={<Ionicons name="arrow-forward" size={18} color="#FFFFFF" />}
@@ -199,7 +203,7 @@ export const PracticeQuestionView: React.FC<PracticeQuestionViewProps> = ({
                 {isCorrect ? 'Correct Answer!' : 'Incorrect Answer'}
               </Text>
               <Text style={styles.resultSubtitle}>
-                {isCorrect ? '+20 XP earned' : 'Review the solution below'}
+                {isCorrect ? 'Answer saved' : 'Review the solution below'}
               </Text>
             </View>
           </View>

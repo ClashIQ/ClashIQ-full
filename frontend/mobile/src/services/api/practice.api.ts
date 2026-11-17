@@ -79,7 +79,7 @@ export const practiceApi = {
     });
 
     // The question is nested under res.question
-    return normalizePracticeQuestion(res?.question || res);
+    return normalizePracticeQuestion(res);
   },
 
   async submitAnswer(
@@ -108,6 +108,13 @@ export const practiceApi = {
     };
   },
 
+  async getStreak() {
+    return apiClient<{ today: string; count: number; days: string[]; first_activity_id: string }>('/practice/streak', {
+      method: 'GET',
+      requiresAuth: true,
+    });
+  },
+
   async completeSession(sessionId: string): Promise<PracticeCompleteResponse> {
     const res = await apiClient<any>(`/practice/${sessionId}/complete`, {
       method: 'POST',
@@ -118,12 +125,10 @@ export const practiceApi = {
     return {
       sessionId: envelope?.session_id || envelope?.sessionId || sessionId,
       totalQuestions: envelope?.total_questions || envelope?.totalQuestions || 5,
-      correctCount: envelope?.correct_count || envelope?.correctCount || 0,
-      incorrectCount: envelope?.incorrect_count || envelope?.incorrectCount || 0,
-      accuracyPercentage: envelope?.accuracy_percentage || envelope?.accuracyPercentage || 0,
+      correctCount: envelope?.correct_answers ?? envelope?.correct_count ?? envelope?.correctCount ?? 0,
+      incorrectCount: envelope?.incorrect_count ?? envelope?.incorrectCount ?? Math.max(0, (envelope?.total_questions ?? 0) - (envelope?.correct_answers ?? 0)),
+      accuracyPercentage: envelope?.accuracy_percent ?? envelope?.accuracy_percentage ?? envelope?.accuracyPercentage ?? 0,
       xpEarned: envelope?.xp_earned || envelope?.xpEarned || 0,
     };
   },
 };
-
-
