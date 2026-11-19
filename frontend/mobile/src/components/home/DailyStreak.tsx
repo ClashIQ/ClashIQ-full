@@ -1,30 +1,16 @@
-import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '@/constants/theme';
+import { StreakCelebration, StreakFlame } from './StreakCelebration';
 
 export function DailyStreak({ days, count, today, celebrate = false }: { days: string[]; count: number; today: string; celebrate?: boolean }) {
-  const [scale] = useState(() => new Animated.Value(1));
-  useEffect(() => {
-    if (!celebrate) return;
-    let active = true;
-    const animation = Animated.sequence([
-      Animated.timing(scale, { toValue: 1.32, duration: 180, useNativeDriver: true }),
-      Animated.spring(scale, { toValue: 1, friction: 4, useNativeDriver: true }),
-    ]);
-    void AccessibilityInfo.isReduceMotionEnabled().then(reduced => {
-      if (active && !reduced) animation.start();
-    }).catch(() => {});
-    return () => { active = false; animation.stop(); scale.setValue(1); };
-  }, [celebrate, scale]);
-
   const done = celebrate || days.includes(today);
   return (
     <View style={styles.card}>
       <View style={styles.header}>
-        <Animated.View style={[styles.flame, { transform: [{ scale }] }]}>
-          <Ionicons name={done ? 'flame' : 'flame-outline'} size={30} color={Colors.accent.blue} />
-        </Animated.View>
+        <View style={styles.flame}>
+          {done ? <StreakFlame size={30} /> : <Ionicons name="flame-outline" size={30} color={Colors.accent.blue} />}
+        </View>
         <View style={styles.copy}>
           <Text style={styles.title}>{count} {count === 1 ? 'day' : 'days'} in a row</Text>
           <Text style={styles.detail}>{done ? 'Daily streak earned' : 'Finish a practice session or duel to earn today’s flame'}</Text>
@@ -45,6 +31,7 @@ export function DailyStreak({ days, count, today, celebrate = false }: { days: s
           </View>;
         })}
       </View>}
+      {celebrate && <StreakCelebration key={today} count={count} />}
     </View>
   );
 }
