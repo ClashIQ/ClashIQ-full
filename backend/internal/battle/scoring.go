@@ -7,7 +7,7 @@ import (
 const (
 	BaseCorrectScore = 100.0
 	MaxSpeedBonus    = 50.0
-	KFactor          = 32.0
+	MinRating        = 100
 )
 
 // CalculateSpeedBonus awards up to 50 extra points for fast, accurate answers.
@@ -26,29 +26,21 @@ func CalculateSpeedBonus(isCorrect bool, responseTimeMS int, durationSeconds int
 	return math.Round(bonus*100) / 100 // Round to 2 decimal places
 }
 
-// CalculateEloRatings updates both players' Elo ratings based on battle outcome.
-// scoreA: 1.0 for A win, 0.5 for draw, 0.0 for B win.
-func CalculateEloRatings(ratingA, ratingB int, scoreA float64) (deltaA, deltaB, newRatingA, newRatingB int) {
+// CalculateEloRatings uses 1 for a win, 0.5 for a draw and 0 for a loss.
+// Simulated opponents carry half the weight of a head-to-head result.
+func CalculateEloRatings(ratingA, ratingB int, scoreA float64, botMatch bool) BattleRatings {
+	k := 32.0
+	if botMatch {
+		k = 16
+	}
 	expectedA := 1.0 / (1.0 + math.Pow(10, float64(ratingB-ratingA)/400.0))
-	expectedB := 1.0 - expectedA
-
-	scoreB := 1.0 - scoreA
-
-	deltaA = int(math.Round(KFactor * (scoreA - expectedA)))
-	deltaB = int(math.Round(KFactor * (scoreB - expectedB)))
-
-	newRatingA = ratingA + deltaA
-	newRatingB = ratingB + deltaB
-
-	// Floor rating at 100 points
-	if newRatingA < 100 {
-		newRatingA = 100
+	change := int(math.Round(k * (scoreA - expectedA)))
+	newA := max(MinRating, ratingA+change)
+	newB := max(MinRating, ratingB-change)
+	return BattleRatings{
+		P1RatingChange: newA - ratingA, P1NewRating: newA,
+		P2RatingChange: newB - ratingB, P2NewRating: newB,
 	}
-	if newRatingB < 100 {
-		newRatingB = 100
-	}
-
-	return deltaA, deltaB, newRatingA, newRatingB
 }
 
 // DetermineWinner applies the 4-tier tie-breaking rules.

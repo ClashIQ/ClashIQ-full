@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { StyleSheet, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -26,6 +26,12 @@ import type {
   BattleType,
 } from '@/types/battle.types';
 
+function opponentFromMatch(match: MatchFoundPayload): BattlePlayer {
+  const name = match.opponentName || 'Opponent';
+  const initials = name.trim().split(/\s+/).slice(0, 2).map(part => part.charAt(0)).join('').toUpperCase();
+  return { id: match.opponentId || 'opponent', name, avatarInitials: initials, rating: match.opponentRating ?? 1200 };
+}
+
 type BattleStage = 'matchmaking' | 'opponent_found' | 'arena' | 'results';
 
 export default function BattleScreen() {
@@ -46,11 +52,14 @@ export default function BattleScreen() {
   const battleType: BattleType = (params.type as BattleType) === 'friend' ? 'friend' : 'matchmaking';
   const examName = params.examName || user?.activeExamName || 'SSC CGL';
 
+  const [battleRating, setBattleRating] = useState<number>();
+  const searching = useRef(true);
+  const pendingJoin = useRef<ReturnType<typeof matchmakingApi.joinQueue> | null>(null);
   const currentPlayer: BattlePlayer = {
     id: user?.id || MOCK_CURRENT_USER.id,
     name: user?.name || MOCK_CURRENT_USER.name,
     avatarInitials: user?.name ? user.name.substring(0, 2).toUpperCase() : 'RK',
-    rating: user?.rating || MOCK_CURRENT_USER.rating,
+    rating: battleRating ?? user?.rating ?? (API_CONFIG.USE_MOCK ? MOCK_CURRENT_USER.rating : 1200),
   };
 
   // Active battle tracking
@@ -66,7 +75,7 @@ export default function BattleScreen() {
         rating: params.opponentElo ? parseInt(params.opponentElo, 10) : 1410,
       };
     }
-    return getRandomOpponent();
+    return opponentFromMatch({});
   });
 
   // Stages
@@ -83,6 +92,7 @@ export default function BattleScreen() {
 
   // Function to initiate queue join
   const joinLiveQueue = useCallback(async () => {
+    searching.current = true;
     if (API_CONFIG.USE_MOCK) return;
 
     if (battleType === 'friend' && params.battleId) {
@@ -97,11 +107,13 @@ export default function BattleScreen() {
     if (battleType === 'matchmaking') {
       try {
         const gameMode = battleMode === 'classic' ? 'CLASSIC_DUEL' : 'QUICK_DUEL';
-        const queueRes = await matchmakingApi.joinQueue({
-          game_mode: gameMode,
-        });
+        const request = matchmakingApi.joinQueue({ game_mode: gameMode });
+        pendingJoin.current = request;
+        const queueRes = await request;
+        if (!searching.current || pendingJoin.current !== request) return;
 
         if (queueRes) {
+          setBattleRating(queueRes.current_rating);
           setTicketId(queueRes.ticketId || queueRes.ticket_id || null);
 
           if (
@@ -110,8 +122,13 @@ export default function BattleScreen() {
           ) {
             const bId = queueRes.battleId || queueRes.battle_id!;
             setCurrentBattleId(bId);
+            setOpponent(opponentFromMatch({
+              opponentName: queueRes.opponent_name,
+              opponentId: queueRes.opponent_id,
+              opponentRating: queueRes.opponent_rating,
+            }));
             await battleSocket.connect(bId, queueRes.wsUrl);
-            setStage('opponent_found');
+            if (searching.current) setStage('opponent_found');
           }
         }
       } catch {
@@ -125,6 +142,7 @@ export default function BattleScreen() {
     joinLiveQueue();
 
     return () => {
+      searching.current = false;
       battleSocket.disconnect();
     };
   }, [joinLiveQueue]);
@@ -133,8 +151,10 @@ export default function BattleScreen() {
 
   // Matchmaking cancelled by user
   const handleCancelMatchmaking = async () => {
+    searching.current = false;
     if (!API_CONFIG.USE_MOCK) {
       try {
+        await pendingJoin.current?.catch(() => {});
         await matchmakingApi.cancelQueue();
       } catch {
         // Ignored
@@ -146,28 +166,22 @@ export default function BattleScreen() {
 
   // Opponent found handler (from polling or fallback)
   const handleMatchFound = useCallback(async (matchData?: MatchFoundPayload) => {
+    if (!searching.current) return;
     if (matchData?.battleId) {
       setCurrentBattleId(matchData.battleId);
-      if (matchData.opponentName) {
-        setOpponent({
-          id: matchData.opponentId || 'u-opp',
-          name: matchData.opponentName,
-          avatarInitials: matchData.opponentName.substring(0, 2).toUpperCase(),
-          rating: matchData.opponentRating || 1200,
-        });
-      }
+      setOpponent(opponentFromMatch(matchData));
       try {
         await battleSocket.connect(matchData.battleId);
       } catch {
         // Socket connection error handled in service
       }
     } else if (API_CONFIG.USE_MOCK) {
-      setOpponent(getRandomOpponent());
+      setOpponent(getRandomOpponent(currentPlayer.rating));
     } else {
       return;
     }
-    setStage('opponent_found');
-  }, []);
+    if (searching.current) setStage('opponent_found');
+  }, [currentPlayer.rating]);
 
   // 3s countdown in OpponentFound finished -> start arena
   const handleCountdownComplete = () => {
@@ -176,6 +190,7 @@ export default function BattleScreen() {
 
   // Arena finished -> show results
   const handleArenaFinish = (result: BattleSessionResult) => {
+    if (result.rewardsSaved !== false) setBattleRating(result.newRating);
     setSessionResult(result);
     setStage('results');
     setStreak(undefined);

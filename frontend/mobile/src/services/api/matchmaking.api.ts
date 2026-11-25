@@ -25,9 +25,12 @@ export const matchmakingApi = {
       ticketId,
       exam_id: envelope?.exam_id || envelope?.examId,
       game_mode: envelope?.game_mode || gameMode,
-      current_rating: envelope?.current_rating ?? 1200,
+      current_rating: envelope?.current_rating ?? envelope?.currentRating ?? 1200,
+      opponent_id: envelope?.opponent_id ?? envelope?.opponentId,
+      opponent_name: envelope?.opponent_name ?? envelope?.opponentName,
+      opponent_rating: envelope?.opponent_rating ?? envelope?.opponentRating,
       status: envelope?.status || 'QUEUED',
-      estimated_wait_seconds: envelope?.estimated_wait_seconds ?? 4,
+      estimated_wait_seconds: envelope?.estimated_wait_seconds ?? 10,
       battle_id: battleId,
       battleId,
       wsUrl: envelope?.ws_url || envelope?.wsUrl,
@@ -52,7 +55,7 @@ export const matchmakingApi = {
     const battleId = envelope?.battle_id || envelope?.battleId;
     const opponentId = envelope?.opponent_id || envelope?.opponentId;
     const opponentName = envelope?.opponent_name || envelope?.opponentName;
-    const opponentRating = envelope?.opponent_rating || envelope?.opponentRating;
+    const opponentRating = envelope?.opponent_rating ?? envelope?.opponentRating;
 
     return {
       status: envelope?.status || 'QUEUED',

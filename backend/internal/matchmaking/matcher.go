@@ -7,11 +7,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/examarena/backend/internal/battle"
 	"github.com/google/uuid"
 )
 
-// BotUserID is the well-known UUID for the ClashIQ bot dummy player.
-var BotUserID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
+const liveWait = 10 * time.Second
+
+var BotUserID = battle.BotUserID
 
 // BotMatchCallback is called after a bot battle is created so the engine can
 // start the bot's auto-answer goroutine.
@@ -96,124 +98,72 @@ func (m *MatcherEngine) matchTick(ctx context.Context) {
 			continue
 		}
 
-		matchedIndices := make(map[int]bool)
-
-		// ── Real-player matching ─────────────────────────────────────────────
-		if len(candidates) >= 2 {
-			for i := 0; i < len(candidates); i++ {
-				if matchedIndices[i] {
-					continue
-				}
-
-				p1 := candidates[i]
-				waitSeconds := float64(now-p1.EnqueuedAt) / 1000.0
-
-				// 60-second hard timeout — dequeue silently
-				if waitSeconds > 60 {
-					_ = m.queueMgr.RemoveExpiredMember(ctx, queueKey, p1)
-					matchedIndices[i] = true
-					continue
-				}
-
-				// Dynamic Elo Tolerance Expansion
-				// Base: 80 pts, grows 15 pts/sec, capped at 400 pts
-				tolerance := 80.0 + (waitSeconds * 15.0)
-				if tolerance > 400.0 {
-					tolerance = 400.0
-				}
-
-				bestMatchIndex := -1
-				closestDiff := math.MaxFloat64
-
-				for j := i + 1; j < len(candidates); j++ {
-					if matchedIndices[j] || now-candidates[j].EnqueuedAt > 60_000 {
-						continue
-					}
-					p2 := candidates[j]
-					diff := math.Abs(float64(p1.Rating - p2.Rating))
-					if diff <= tolerance && diff < closestDiff {
-						closestDiff = diff
-						bestMatchIndex = j
-					}
-				}
-
-				if bestMatchIndex == -1 {
-					continue
-				}
-
-				p2 := candidates[bestMatchIndex]
-
-				locked1, err1 := m.queueMgr.AcquireLock(ctx, p1.UserID, 5*time.Second)
-				locked2, err2 := m.queueMgr.AcquireLock(ctx, p2.UserID, 5*time.Second)
-				if !locked1 || !locked2 || err1 != nil || err2 != nil {
-					if locked1 {
-						m.queueMgr.ReleaseLock(ctx, p1.UserID)
-					}
-					if locked2 {
-						m.queueMgr.ReleaseLock(ctx, p2.UserID)
-					}
-					continue
-				}
-
-				m.queueMgr.RemoveCandidates(ctx, queueKey, p1, p2)
-				matchedIndices[i] = true
-				matchedIndices[bestMatchIndex] = true
-
-				examID, mode := parseQueueKey(queueKey)
-				battleID, err := m.createMatch(ctx, examID, mode, p1.UserID, p2.UserID)
-				if err != nil {
-					log.Printf("Failed to spawn battle for %s and %s: %v", p1.UserID, p2.UserID, err)
-				} else if battleID != nil {
-					m.queueMgr.SetMatchedBattle(ctx, p1.UserID, *battleID, p2.UserID)
-					m.queueMgr.SetMatchedBattle(ctx, p2.UserID, *battleID, p1.UserID)
-					log.Printf("✓ Match created: Battle %s between %s (Elo %d) and %s (Elo %d)", battleID, p1.UserID, p1.Rating, p2.UserID, p2.Rating)
-				}
-
-				m.queueMgr.ReleaseLock(ctx, p1.UserID)
-				m.queueMgr.ReleaseLock(ctx, p2.UserID)
+		used := make([]bool, len(candidates))
+		for i, player := range candidates {
+			if used[i] {
+				continue
+			}
+			wait := time.Duration(now-player.EnqueuedAt) * time.Millisecond
+			if wait > time.Minute {
+				_ = m.queueMgr.RemoveExpiredMember(ctx, queueKey, player)
+				continue
+			}
+			j := closestOpponent(candidates, used, i, wait)
+			if j >= 0 {
+				used[j] = true
+				m.makeMatch(ctx, queueKey, player, &candidates[j])
+			} else if wait >= liveWait {
+				m.makeMatch(ctx, queueKey, player, nil)
 			}
 		}
+	}
+}
 
-		// ── Bot fallback: waiting ≥ 10 s without a real opponent ─────────────
-		for i := 0; i < len(candidates); i++ {
-			if matchedIndices[i] {
-				continue
-			}
-			p1 := candidates[i]
-			waitSeconds := float64(now-p1.EnqueuedAt) / 1000.0
-			if waitSeconds > 60 {
-				_ = m.queueMgr.RemoveExpiredMember(ctx, queueKey, p1)
-				continue
-			}
-			if waitSeconds < 10 {
-				continue
-			}
-
-			locked, err := m.queueMgr.AcquireLock(ctx, p1.UserID, 5*time.Second)
-			if !locked || err != nil {
-				continue
-			}
-
-			if err := m.queueMgr.ClaimBotCandidate(ctx, queueKey, p1); err != nil {
-				m.queueMgr.ReleaseLock(ctx, p1.UserID)
-				continue
-			}
-			matchedIndices[i] = true
-
-			examID, mode := parseQueueKey(queueKey)
-			battleID, err := m.createMatch(ctx, examID, mode, p1.UserID, BotUserID)
-			if err != nil {
-				log.Printf("Failed to spawn bot battle for %s: %v", p1.UserID, err)
-			} else if battleID != nil {
-				m.queueMgr.SetMatchedBattle(ctx, p1.UserID, *battleID, BotUserID)
-				log.Printf("🤖 Bot match: Battle %s — %s (Elo %d) vs Bot", battleID, p1.UserID, p1.Rating)
-				if m.onBotMatch != nil {
-					go m.onBotMatch(*battleID, BotUserID)
-				}
-			}
-
-			m.queueMgr.ReleaseLock(ctx, p1.UserID)
+// Tickets arrive oldest first. At the deadline any remaining player in this
+// exam, mode and language takes priority over a simulated opponent.
+func closestOpponent(candidates []QueueMember, used []bool, i int, wait time.Duration) int {
+	tolerance := 80 + 15*wait.Seconds()
+	best, closest := -1, math.MaxFloat64
+	for j := i + 1; j < len(candidates); j++ {
+		if used[j] || candidates[i].UserID == candidates[j].UserID {
+			continue
 		}
+		diff := math.Abs(float64(candidates[i].Rating - candidates[j].Rating))
+		if diff < closest && (diff <= tolerance || wait >= liveWait) {
+			best, closest = j, diff
+		}
+	}
+	return best
+}
+
+func (m *MatcherEngine) makeMatch(ctx context.Context, queue string, player QueueMember, peer *QueueMember) {
+	opponentID := BotUserID
+	members := []QueueMember{player}
+	if peer != nil {
+		opponentID = peer.UserID
+		members = append(members, *peer)
+	}
+	claimed, err := m.queueMgr.claim(ctx, queue, members)
+	if !claimed || err != nil {
+		return
+	}
+	examID, mode := parseQueueKey(queue)
+	battleID, err := m.createMatch(ctx, examID, mode, player.UserID, opponentID)
+	if err != nil || battleID == nil {
+		log.Printf("Could not create match for %s: %v", player.UserID, err)
+		for _, member := range members {
+			if err := m.queueMgr.restore(ctx, queue, member); err != nil {
+				log.Printf("Could not restore ticket for %s: %v", member.UserID, err)
+			}
+		}
+		return
+	}
+	if err := m.queueMgr.publishMatch(ctx, *battleID, player.UserID, opponentID, members); err != nil {
+		log.Printf("Could not publish match %s: %v", *battleID, err)
+		return
+	}
+	if peer == nil && m.onBotMatch != nil {
+		go m.onBotMatch(*battleID, BotUserID)
 	}
 }
 

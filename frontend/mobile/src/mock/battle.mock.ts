@@ -39,9 +39,11 @@ export const MOCK_OPPONENTS_POOL: BattlePlayer[] = [
   },
 ];
 
-export function getRandomOpponent(): BattlePlayer {
+export function getRandomOpponent(playerRating: number): BattlePlayer {
   const index = Math.floor(Math.random() * MOCK_OPPONENTS_POOL.length);
-  return MOCK_OPPONENTS_POOL[index];
+  const low = Math.max(100, playerRating - 150);
+  const rating = low + Math.floor(Math.random() * (playerRating + 150 - low + 1));
+  return { ...MOCK_OPPONENTS_POOL[index], rating };
 }
 
 export const MOCK_BATTLE_QUESTIONS: BattleQuestion[] = [

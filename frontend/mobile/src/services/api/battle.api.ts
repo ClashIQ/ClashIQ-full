@@ -29,7 +29,7 @@ export const battleApi = {
         id: '',
         name: item.opponent_name ?? 'Opponent',
         avatarUrl: item.opponent_avatar,
-        rating: 1200,
+        rating: item.opponent_rating ?? 1200,
       },
       userScore: item.userScore ?? item.your_score ?? 0,
       opponentScore: item.opponentScore ?? item.their_score ?? 0,

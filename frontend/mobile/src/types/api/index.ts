@@ -226,7 +226,7 @@ export interface MatchmakingJoinRequest {
   exam_id?: string;
 }
 
-export interface MatchmakingJoinResponse {
+export interface MatchmakingJoinResponse extends Pick<MatchmakingStatusResponse, 'opponent_id' | 'opponent_name' | 'opponent_rating'> {
   ticket_id: string;
   exam_id?: string;
   game_mode?: string;
@@ -457,6 +457,7 @@ export interface WSBattleCompletedPayload {
   p2_rating_change: number;
   p1_new_rating: number;
   p2_new_rating: number;
+  rewards_saved?: boolean;
   p1_xp_earned?: number;
   p2_xp_earned?: number;
   xp_earned: number;

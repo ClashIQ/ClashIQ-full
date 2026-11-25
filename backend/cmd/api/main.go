@@ -113,19 +113,7 @@ func main() {
 		battleEngine.SetSendToUser(wsHub.SendToUser)
 
 		// 6. Matchmaking Engine
-		matchCreator := func(ctx context.Context, examID uuid.UUID, mode string, p1, p2 uuid.UUID) (*uuid.UUID, error) {
-			// Fetch current ratings for both players
-			var r1, r2 int
-			_ = pgPool.QueryRow(ctx, "SELECT COALESCE(rating, 1200) FROM user_ratings WHERE user_id = $1 AND exam_id = $2", p1, examID).Scan(&r1)
-			_ = pgPool.QueryRow(ctx, "SELECT COALESCE(rating, 1200) FROM user_ratings WHERE user_id = $1 AND exam_id = $2", p2, examID).Scan(&r2)
-			if r1 == 0 {
-				r1 = 1200
-			}
-			if r2 == 0 {
-				r2 = 1200
-			}
-			return battleEngine.CreateBattleRoom(ctx, examID, mode, p1, p2, r1, r2)
-		}
+		matchCreator := battleEngine.CreateBattleRoom
 
 		battleEngine.SetCreateMatch(matchCreator)
 

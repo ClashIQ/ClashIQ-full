@@ -69,7 +69,7 @@ export const MatchmakingView: React.FC<MatchmakingViewProps> = ({
             onOpponentFound({
               battleId: statusRes.battle_id || statusRes.battleId,
               opponentName: statusRes.opponent_name || statusRes.opponentName,
-              opponentRating: statusRes.opponent_rating || statusRes.opponentRating,
+              opponentRating: statusRes.opponent_rating ?? statusRes.opponentRating,
               opponentId: statusRes.opponent_id || statusRes.opponentId,
             });
           }
@@ -78,7 +78,7 @@ export const MatchmakingView: React.FC<MatchmakingViewProps> = ({
         } finally {
           polling = false;
         }
-      }, 1200);
+      }, 500);
 
       // Leave time for the server to create and report its bot match.
       fallbackTimer = setTimeout(() => {
@@ -88,17 +88,16 @@ export const MatchmakingView: React.FC<MatchmakingViewProps> = ({
           clearInterval(timerInterval);
           setTimedOut(true);
           if (queued) void matchmakingApi.cancelQueue().catch(() => {});
-
         }
       }, 25000);
     } else {
-      // Mock simulation mode: triggers in 3s
+      // Offline play follows the same search window as live matchmaking.
       fallbackTimer = setTimeout(() => {
         if (!matchedRef.current) {
           matchedRef.current = true;
           onOpponentFound();
         }
-      }, 3000);
+      }, 10_000);
     }
 
     return () => {
@@ -142,21 +141,13 @@ export const MatchmakingView: React.FC<MatchmakingViewProps> = ({
       <View style={styles.statusBox}>
         <Text style={styles.statusTitle}>{timedOut ? 'No match found' : 'Searching for Opponent...'}</Text>
         <Text style={styles.statusSubtitle}>
-          {timedOut ? 'Return home to try again.' : 'Finding an aspirant with matching Elo in ' + examName}
+          {timedOut ? 'Return home to try again.' : 'Finding an opponent for ' + examName}
         </Text>
 
         <View style={styles.timerPill}>
-          <ActivityIndicator size="small" color={accentColor} />
+          {!timedOut && <ActivityIndicator size="small" color={accentColor} />}
           <Text style={styles.timerText}>Queue Time: {formatTime(elapsedSeconds)}</Text>
         </View>
-      </View>
-
-      {/* Real matchmaking guarantee banner */}
-      <View style={styles.noticeBox}>
-        <Ionicons name="shield-checkmark-outline" size={16} color={Colors.accent.blue} />
-        <Text style={styles.noticeText}>
-          Live Matchmaking: If no live aspirant matches within 10 seconds, you will automatically battle ClashIQ AI Bot.
-        </Text>
       </View>
 
       {/* Cancel CTA */}
@@ -252,24 +243,6 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     color: Colors.text.primary,
     fontWeight: '700',
-  },
-  noticeBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing[2],
-    backgroundColor: Colors.background.secondary,
-    padding: Spacing[3],
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: Colors.border.default,
-    marginHorizontal: Spacing[2],
-  },
-  noticeText: {
-    ...Typography.caption,
-    color: Colors.text.secondary,
-    fontSize: 11,
-    flex: 1,
-    lineHeight: 16,
   },
   footer: {
     width: '100%',

@@ -94,7 +94,7 @@ export const OpponentFoundView: React.FC<OpponentFoundViewProps> = ({
           </Text>
         </View>
         <Text style={styles.countdownTip}>
-          Speed and accuracy determine your rating!
+          Beating a higher-rated opponent earns more Elo.
         </Text>
       </View>
     </ScrollView>

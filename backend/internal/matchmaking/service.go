@@ -53,7 +53,7 @@ func (s *matchmakingService) JoinQueue(ctx context.Context, userID uuid.UUID, re
 
 	// 1. Authoritative check: Fetch user's active exam and their rating for that exam from PostgreSQL
 	query := `
-		SELECT u.active_exam_id, COALESCE(ur.rating, 1200), u.preferred_language
+		SELECT u.active_exam_id, COALESCE(ur.rating, 1200), COALESCE(u.preferred_language, 'en')
 		FROM users u
 		LEFT JOIN user_ratings ur ON ur.user_id = u.id AND ur.exam_id = u.active_exam_id
 		WHERE u.id = $1
@@ -69,7 +69,7 @@ func (s *matchmakingService) JoinQueue(ctx context.Context, userID uuid.UUID, re
 	}
 
 	// 2. Enqueue in Redis
-	err = s.queueMgr.Enqueue(ctx, *activeExamID, userID, req.GameMode, lang, rating)
+	enqueuedAt, err := s.queueMgr.Enqueue(ctx, *activeExamID, userID, req.GameMode, lang, rating)
 	if err != nil {
 		return nil, err
 	}
@@ -86,8 +86,8 @@ func (s *matchmakingService) JoinQueue(ctx context.Context, userID uuid.UUID, re
 		GameMode:             req.GameMode,
 		CurrentRating:        rating,
 		Status:               "QUEUED",
-		EnqueuedAt:           time.Now(),
-		EstimatedWaitSeconds: 4,
+		EnqueuedAt:           enqueuedAt,
+		EstimatedWaitSeconds: int(liveWait.Seconds()),
 	}, nil
 }
 
@@ -98,15 +98,21 @@ func (s *matchmakingService) CancelQueue(ctx context.Context, userID uuid.UUID) 
 func (s *matchmakingService) GetQueueStatus(ctx context.Context, userID uuid.UUID) (*QueueStatusResponse, error) {
 	// Check if already matched
 	battleID, oppID, err := s.queueMgr.CheckMatchedBattle(ctx, userID)
-	if err == nil && battleID != nil {
-		oppName := "Opponent"
-		oppRating := 1200
-		if oppID != nil {
-			_ = s.db.QueryRow(ctx, "SELECT name FROM users WHERE id = $1", *oppID).Scan(&oppName)
-			_ = s.db.QueryRow(ctx, "SELECT rating FROM user_ratings WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 1", *oppID).Scan(&oppRating)
-			if oppRating == 0 {
-				oppRating = 1200
-			}
+	if err != nil {
+		return nil, err
+	}
+	if battleID != nil && oppID != nil {
+		var oppName string
+		var oppRating int
+		err = s.db.QueryRow(ctx, `
+			SELECT COALESCE(b.config #>> '{bot,name}', u.name),
+			       COALESCE((b.config ->> CASE WHEN u.id = b.player_one_id THEN 'p1_rating' ELSE 'p2_rating' END)::int, ur.rating, 1200)
+			FROM battles b JOIN users u ON u.id = $2
+			LEFT JOIN user_ratings ur ON ur.user_id = u.id AND ur.exam_id = b.exam_id
+			WHERE b.id = $1
+		`, *battleID, *oppID).Scan(&oppName, &oppRating)
+		if err != nil {
+			return nil, err
 		}
 		return &QueueStatusResponse{
 			Status:         "MATCHED",
@@ -120,7 +126,10 @@ func (s *matchmakingService) GetQueueStatus(ctx context.Context, userID uuid.UUI
 	// Check if queued
 	trackerKey := s.queueMgr.UserTrackerKey(userID)
 	exists, err := s.queueMgr.client.Exists(ctx, trackerKey).Result()
-	if err == nil && exists > 0 {
+	if err != nil {
+		return nil, err
+	}
+	if exists > 0 {
 		return &QueueStatusResponse{
 			Status: "QUEUED",
 		}, nil
@@ -315,11 +324,10 @@ func (s *matchmakingService) GetChallengeByCode(ctx context.Context, code string
 func (s *matchmakingService) EnsureBotUser(ctx context.Context) error {
 	botID := BotUserID
 	query := `
-		INSERT INTO users (id, name, email, password_hash, role, preferred_language, is_active, is_email_verified)
-		VALUES ($1, 'ClashIQ Bot', 'bot@clashiq.internal', '$2a$10$placeholder', 'bot', 'en', true, true)
-		ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name
+		INSERT INTO users (id, name, email, password_hash)
+		VALUES ($1, 'ClashIQ Bot', 'bot@clashiq.internal', '!')
+		ON CONFLICT (id) DO NOTHING
 	`
 	_, err := s.db.Exec(ctx, query, botID)
 	return err
 }
-

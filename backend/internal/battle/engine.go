@@ -21,9 +21,6 @@ var (
 	ErrBattleComplete  = errors.New("battle is already complete")
 )
 
-// BotUserID is the well-known UUID for the ClashIQ bot dummy player.
-var BotUserID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
-
 type EventBroadcaster func(battleID uuid.UUID, eventType string, payload interface{})
 
 // SendToUserFunc sends a direct message to a single user (not broadcast).
@@ -105,15 +102,24 @@ func (e *BattleEngine) SetCreateMatch(fn CreateMatchFunc) {
 	e.createMatch = fn
 }
 
-func (e *BattleEngine) CreateBattleRoom(ctx context.Context, examID uuid.UUID, mode string, p1ID, p2ID uuid.UUID, p1Rating, p2Rating int) (*uuid.UUID, error) {
+func (e *BattleEngine) CreateBattleRoom(ctx context.Context, examID uuid.UUID, mode string, p1ID, p2ID uuid.UUID) (*uuid.UUID, error) {
+	return e.createBattleRoom(ctx, examID, mode, p1ID, p2ID, nil)
+}
+
+func (e *BattleEngine) createBattleRoom(ctx context.Context, examID uuid.UUID, mode string, p1ID, p2ID uuid.UUID, rematchBot *BotOpponent) (*uuid.UUID, error) {
+	if p1ID == p2ID {
+		return nil, errors.New("a duel requires two different players")
+	}
 	// 1. Fetch 5 random questions for Quick Duel, 10 for Classic Duel
 	count := 5
 	if mode == "CLASSIC_DUEL" {
 		count = 10
 	}
-	players := []uuid.UUID{p1ID}
-	if p2ID != BotUserID {
-		players = append(players, p2ID)
+	var players []uuid.UUID
+	for _, id := range []uuid.UUID{p1ID, p2ID} {
+		if id != BotUserID {
+			players = append(players, id)
+		}
 	}
 	questions, err := e.questionRepo.GetRandomQuestionsForExam(ctx, examID, count, true, players...)
 	if err != nil {
@@ -129,11 +135,12 @@ func (e *BattleEngine) CreateBattleRoom(ctx context.Context, examID uuid.UUID, m
 	}
 
 	// 2. Persist initial battle in PostgreSQL
-	battleID, err := e.repo.CreateBattleRecord(ctx, examID, mode, p1ID, p2ID, qIDs)
+	record, err := e.repo.CreateBattleRecord(ctx, examID, mode, p1ID, p2ID, qIDs, rematchBot)
 	if err != nil {
 		return nil, err
 	}
 
+	battleID := &record.ID
 	p1Token := uuid.New().String()
 	p2Token := uuid.New().String()
 
@@ -145,12 +152,12 @@ func (e *BattleEngine) CreateBattleRoom(ctx context.Context, examID uuid.UUID, m
 		CreatedAt: time.Now(),
 		P1: &PlayerState{
 			UserID:         p1ID,
-			Rating:         p1Rating,
+			Rating:         record.Config.P1Rating,
 			ReconnectToken: p1Token,
 		},
 		P2: &PlayerState{
 			UserID:         p2ID,
-			Rating:         p2Rating,
+			Rating:         record.Config.P2Rating,
 			ReconnectToken: p2Token,
 		},
 		Questions:     questions,
@@ -499,21 +506,11 @@ func (e *BattleEngine) completeBattle(ctx context.Context, battleID uuid.UUID) {
 	)
 
 	var winnerID *uuid.UUID
-	scoreA := 0.5
-	isDraw := true
-
 	if winnerCode == 1 {
 		winnerID = &room.P1.UserID
-		scoreA = 1.0
-		isDraw = false
 	} else if winnerCode == 2 {
 		winnerID = &room.P2.UserID
-		scoreA = 0.0
-		isDraw = false
 	}
-
-	// Calculate Elo changes
-	deltaP1, deltaP2, newP1, newP2 := CalculateEloRatings(room.P1.Rating, room.P2.Rating, scoreA)
 
 	payload := BattleCompletedPayload{
 		BattleID:       battleID,
@@ -524,23 +521,29 @@ func (e *BattleEngine) completeBattle(ctx context.Context, battleID uuid.UUID) {
 		P2CorrectCount: room.P2.CorrectCount,
 		P1AvgSeconds:   averageResponseSeconds(room.P1),
 		P2AvgSeconds:   averageResponseSeconds(room.P2),
-		IsDraw:         isDraw,
+		IsDraw:         winnerID == nil,
 		P1FinalScore:   room.P1.CurrentScore,
 		P2FinalScore:   room.P2.CurrentScore,
-		P1RatingChange: deltaP1,
-		P2RatingChange: deltaP2,
-		P1NewRating:    newP1,
-		P2NewRating:    newP2,
-		P1XP:           battleXP(winnerID, room.P1.UserID),
-		P2XP:           battleXP(winnerID, room.P2.UserID),
+		BattleRatings:  BattleRatings{P1NewRating: room.P1.Rating, P2NewRating: room.P2.Rating},
 	}
 	room.mu.Unlock()
 
-	// Persist to PostgreSQL
-	if err := e.repo.FinalizeBattle(ctx, battleID, winnerID, payload.P1FinalScore, payload.P2FinalScore, deltaP1, deltaP2); err != nil {
+	// A retry after a lost commit acknowledgement returns the stored result.
+	ratings, err := e.repo.FinalizeBattle(ctx, battleID, winnerID, payload.P1FinalScore, payload.P2FinalScore)
+	if err != nil && ctx.Err() == nil {
+		ratings, err = e.repo.FinalizeBattle(ctx, battleID, winnerID, payload.P1FinalScore, payload.P2FinalScore)
+	}
+	if err != nil {
 		log.Printf("Could not finalize battle %s: %v", battleID, err)
-		payload.P1XP = 0
-		payload.P2XP = 0
+	} else {
+		payload.BattleRatings = *ratings
+		payload.RewardsSaved = true
+		if room.P1.UserID != BotUserID {
+			payload.P1XP = battleXP(winnerID, room.P1.UserID)
+		}
+		if room.P2.UserID != BotUserID {
+			payload.P2XP = battleXP(winnerID, room.P2.UserID)
+		}
 	}
 
 	// Broadcast battle_completed
@@ -582,12 +585,11 @@ func (e *BattleEngine) botAnswerLoop(battleID, botUserID uuid.UUID) {
 		room.mu.RLock()
 		currentIdx := room.CurrentQIndex
 		status := room.Status
-		hasAnswered := false
+		bot := room.P2
 		if room.P1.UserID == botUserID {
-			hasAnswered = room.P1.HasAnsweredQ
-		} else if room.P2.UserID == botUserID {
-			hasAnswered = room.P2.HasAnsweredQ
+			bot = room.P1
 		}
+		hasAnswered, accuracy := bot.HasAnsweredQ, botAccuracy(bot.Rating)
 		var currentQ *question.QuestionDTO
 		if currentIdx >= 0 && currentIdx < len(room.Questions) {
 			q := room.Questions[currentIdx]
@@ -603,7 +605,6 @@ func (e *BattleEngine) botAnswerLoop(battleID, botUserID uuid.UUID) {
 		if currentIdx > lastQIndex && currentQ != nil && !hasAnswered {
 			lastQIndex = currentIdx
 
-			// Pick a random option — bot answers correctly ~60% of the time
 			q := *currentQ
 			var chosenOptID *uuid.UUID
 			var correctOptID uuid.UUID
@@ -613,8 +614,7 @@ func (e *BattleEngine) botAnswerLoop(battleID, botUserID uuid.UUID) {
 				}
 			}
 
-			// 60% chance of picking the correct answer
-			if rand.Float64() < 0.60 {
+			if rand.Float64() < accuracy {
 				chosenOptID = &correctOptID
 			} else {
 				// Pick a random wrong option
@@ -714,7 +714,9 @@ func (e *BattleEngine) AcceptRematch(ctx context.Context, battleID, accepterID u
 	}
 
 	var newBattleID *uuid.UUID
-	if createMatch != nil {
+	if record.Config.Bot != nil {
+		newBattleID, err = e.createBattleRoom(ctx, record.ExamID, record.GameMode, record.PlayerOneID, record.PlayerTwoID, record.Config.Bot)
+	} else if createMatch != nil {
 		newBattleID, err = createMatch(ctx, record.ExamID, record.GameMode, record.PlayerOneID, record.PlayerTwoID)
 	}
 	e.rematchMu.Lock()

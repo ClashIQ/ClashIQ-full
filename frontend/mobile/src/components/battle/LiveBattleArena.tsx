@@ -179,6 +179,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
         xpEarned,
         ratingChange,
         newRating,
+        rewardsSaved: payload.rewards_saved !== false,
       });
     });
 
@@ -231,13 +232,13 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
 
     const oppTimer = setTimeout(() => {
       setOpponentAnswered(true);
-      // Realistic 65% correct rate based on 1410 ELO
-      const isCorrect = Math.random() < 0.68;
+      const accuracy = Math.max(0.35, Math.min(0.85, 0.6 + (opponent.rating - 1200) / 2000));
+      const isCorrect = Math.random() < accuracy;
       setOpponentGotCorrect(isCorrect);
     }, opponentDelay * 1000);
 
     return () => clearTimeout(oppTimer);
-  }, [currentQIndex, currentQuestion, isLiveBattle]);
+  }, [currentQIndex, currentQuestion, isLiveBattle, opponent.rating]);
 
   // 2. Countdown timer loop (Authoritative monotonic deadline when connected, interval when offline)
   useEffect(() => {
@@ -360,23 +361,12 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
           ? Number((allOppTimes.reduce((a, b) => a + b, 0) / allOppTimes.length).toFixed(1))
           : 6.5;
 
-      let winner: 'player' | 'opponent' | 'draw' = 'draw';
-      let ratingChange = 0;
-      let xpEarned = 25;
-
-      if (finalPlayerScore > finalOpponentScore) {
-        winner = 'player';
-        ratingChange = +24;
-        xpEarned = 50;
-      } else if (finalPlayerScore < finalOpponentScore) {
-        winner = 'opponent';
-        ratingChange = -16;
-        xpEarned = 15;
-      } else {
-        winner = 'draw';
-        ratingChange = +4;
-        xpEarned = 25;
-      }
+      const outcome = finalPlayerScore > finalOpponentScore ? 1 : finalPlayerScore < finalOpponentScore ? 0 : 0.5;
+      const winner = outcome === 1 ? 'player' : outcome === 0 ? 'opponent' : 'draw';
+      const expected = 1 / (1 + 10 ** ((opponent.rating - player.rating) / 400));
+      const adjustment = 16 * (outcome - expected);
+      const newRating = Math.max(100, player.rating + Math.sign(adjustment) * Math.round(Math.abs(adjustment)));
+      const xpEarned = outcome === 1 ? 50 : outcome === 0 ? 15 : 25;
 
       onFinish({
         winner,
@@ -387,8 +377,8 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
         playerAvgSpeedSeconds: pAvg,
         opponentAvgSpeedSeconds: oppAvg,
         xpEarned,
-        ratingChange,
-        newRating: player.rating + ratingChange,
+        ratingChange: newRating - player.rating,
+        newRating,
       });
     }
   };

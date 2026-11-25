@@ -56,19 +56,41 @@ func TestDetermineWinnerTieBreakers(t *testing.T) {
 }
 
 func TestCalculateEloRatings(t *testing.T) {
-	// Equal rated players (1200 vs 1200), P1 wins
-	deltaA, deltaB, newA, newB := CalculateEloRatings(1200, 1200, 1.0)
-	if deltaA != 16 || deltaB != -16 {
-		t.Errorf("Expected delta +16/-16 for equal rated match, got %d/%d", deltaA, deltaB)
-	}
-	if newA != 1216 || newB != 1184 {
-		t.Errorf("Expected new ratings 1216/1184, got %d/%d", newA, newB)
-	}
-
-	// Draw between equal rated players -> delta 0
-	deltaA, deltaB, _, _ = CalculateEloRatings(1200, 1200, 0.5)
-	if deltaA != 0 || deltaB != 0 {
-		t.Errorf("Expected delta 0 for draw, got %d/%d", deltaA, deltaB)
+	for _, tc := range []struct {
+		name             string
+		one, two         int
+		score            float64
+		bot              bool
+		wantOne, wantTwo int
+	}{
+		{"equal win", 1200, 1200, 1, false, 16, -16},
+		{"equal draw", 1200, 1200, 0.5, false, 0, 0},
+		{"upset", 1000, 1400, 1, false, 29, -29},
+		{"favored win", 1400, 1000, 1, false, 3, -3},
+		{"underdog draw", 1000, 1400, 0.5, false, 13, -13},
+		{"loss at floor", 100, 100, 0, false, 0, 16},
+		{"partial loss at floor", 103, 103, 0, false, -3, 16},
+		{"bot win", 1200, 1200, 1, true, 8, -8},
+		{"bot loss", 1200, 1200, 0, true, -8, 8},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := CalculateEloRatings(tc.one, tc.two, tc.score, tc.bot)
+			if got.P1RatingChange != tc.wantOne || got.P2RatingChange != tc.wantTwo ||
+				got.P1NewRating != tc.one+tc.wantOne || got.P2NewRating != tc.two+tc.wantTwo {
+				t.Fatalf("unexpected rating settlement: %+v", got)
+			}
+		})
 	}
 }
 
+func TestBotProfileNearPlayerRating(t *testing.T) {
+	for _, rating := range []int{100, 1200, 2400} {
+		for range 20 {
+			bot := newBotOpponent(rating)
+			if bot.Name == "" || bot.Name == "ClashIQ Bot" ||
+				bot.Rating < max(MinRating, rating-150) || bot.Rating > rating+150 {
+				t.Fatalf("invalid opponent for rating %d: %+v", rating, bot)
+			}
+		}
+	}
+}

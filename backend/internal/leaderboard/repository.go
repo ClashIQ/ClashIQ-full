@@ -3,6 +3,7 @@ package leaderboard
 import (
 	"context"
 
+	"github.com/examarena/backend/internal/battle"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -31,10 +32,11 @@ func (r *pgRepository) GetGlobalLeaderboard(ctx context.Context, limit, offset i
 		SELECT u.id, u.name, u.avatar_url, ux.total_xp, ux.current_level
 		FROM user_xp ux
 		INNER JOIN users u ON u.id = ux.user_id
+		WHERE u.id <> $3
 		ORDER BY ux.total_xp DESC
 		LIMIT $1 OFFSET $2
 	`
-	rows, err := r.db.Query(ctx, query, limit, offset)
+	rows, err := r.db.Query(ctx, query, limit, offset, battle.BotUserID)
 	if err != nil {
 		return nil, err
 	}
@@ -64,11 +66,11 @@ func (r *pgRepository) GetExamLeaderboard(ctx context.Context, examID uuid.UUID,
 		SELECT ur.user_id, u.name, u.avatar_url, ur.rating, ur.total_battles, ur.wins, ur.win_streak
 		FROM user_ratings ur
 		INNER JOIN users u ON u.id = ur.user_id
-		WHERE ur.exam_id = $1
+		WHERE ur.exam_id = $1 AND u.id <> $4
 		ORDER BY ur.rating DESC
 		LIMIT $2 OFFSET $3
 	`
-	rows, err := r.db.Query(ctx, query, examID, limit, offset)
+	rows, err := r.db.Query(ctx, query, examID, limit, offset, battle.BotUserID)
 	if err != nil {
 		return nil, err
 	}
@@ -192,4 +194,3 @@ func (r *pgRepository) GetTopicAnalytics(ctx context.Context, userID uuid.UUID) 
 
 	return topics, nil
 }
-

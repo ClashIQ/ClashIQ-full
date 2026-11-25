@@ -47,6 +47,7 @@ export interface BattleSessionResult {
   xpEarned: number;
   ratingChange: number;
   newRating: number;
+  rewardsSaved?: boolean;
 }
 
 export interface FriendChallengeData {

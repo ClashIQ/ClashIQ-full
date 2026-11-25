@@ -14,7 +14,6 @@ import (
 var (
 	ErrAlreadyQueued = errors.New("user is already waiting in matchmaking queue")
 	ErrNotQueued     = errors.New("user is not currently queued")
-	ErrLockFailed    = errors.New("could not acquire distributed lock for matchmaking")
 )
 
 type QueueMember struct {
@@ -45,81 +44,47 @@ func (m *RedisQueueManager) UserTrackerKey(userID uuid.UUID) string {
 	return fmt.Sprintf("matchmaking:user:%s", userID.String())
 }
 
-func (m *RedisQueueManager) LockKey(userID uuid.UUID) string {
-	return fmt.Sprintf("lock:user:%s", userID.String())
-}
+var enqueue = goredis.NewScript(`
+	local queue = redis.call('HGET', KEYS[2], 'queue_key')
+	if queue then
+		if queue == KEYS[1] then return tonumber(redis.call('HGET', KEYS[2], 'enqueued_at')) end
+		return 0
+	end
+	redis.call('DEL', KEYS[3])
+	redis.call('ZADD', KEYS[1], ARGV[1], ARGV[2])
+	redis.call('HSET', KEYS[2], 'queue_key', KEYS[1], 'enqueued_at', ARGV[1], 'member_json', ARGV[2],
+		'exam_id', ARGV[3], 'game_mode', ARGV[4], 'rating', ARGV[5])
+	redis.call('EXPIRE', KEYS[2], 120)
+	return tonumber(ARGV[1])
+`)
 
-func (m *RedisQueueManager) Enqueue(ctx context.Context, examID, userID uuid.UUID, mode, language string, rating int) error {
-	trackerKey := m.UserTrackerKey(userID)
-	queueKey := m.BuildQueueKey(examID, mode, language)
-
-	// Check if user is already queued
-	exists, err := m.client.Exists(ctx, trackerKey).Result()
-	if err == nil && exists > 0 {
-		return ErrAlreadyQueued
-	}
-
-	member := QueueMember{
-		UserID:     userID,
-		Rating:     rating,
-		EnqueuedAt: time.Now().UnixMilli(),
-	}
-	memberJSON, err := json.Marshal(member)
+func (m *RedisQueueManager) Enqueue(ctx context.Context, examID, userID uuid.UUID, mode, language string, rating int) (time.Time, error) {
+	member := QueueMember{UserID: userID, Rating: rating, EnqueuedAt: time.Now().UnixMilli()}
+	raw, err := json.Marshal(member)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
-
-	// Atomic multi-exec: Add to Sorted Set + Set User Tracker
-	// We also store the member JSON so Dequeue can call ZREM directly (O(1)) instead
-	// of scanning all queue members with ZRANGE (O(n)).
-	pipe := m.client.TxPipeline()
-	pipe.Del(ctx, fmt.Sprintf("matchmaking:result:%s", userID.String()))
-	pipe.ZAdd(ctx, queueKey, goredis.Z{
-		Score:  float64(member.EnqueuedAt),
-		Member: string(memberJSON),
-	})
-	pipe.HSet(ctx, trackerKey, map[string]interface{}{
-		"queue_key":   queueKey,
-		"exam_id":     examID.String(),
-		"game_mode":   mode,
-		"rating":      rating,
-		"enqueued_at": member.EnqueuedAt,
-		"member_json": string(memberJSON),
-	})
-	pipe.Expire(ctx, trackerKey, 120*time.Second) // 2-min auto expiry safety
-
-	_, err = pipe.Exec(ctx)
-	return err
+	keys := []string{m.BuildQueueKey(examID, mode, language), m.UserTrackerKey(userID), resultKey(userID)}
+	joined, err := enqueue.Run(ctx, m.client, keys, member.EnqueuedAt, raw, examID.String(), mode, rating).Int64()
+	if err == nil && joined == 0 {
+		err = ErrAlreadyQueued
+	}
+	return time.UnixMilli(joined), err
 }
+
+var cancelTicket = goredis.NewScript(`
+	local queue = redis.call('HGET', KEYS[1], 'queue_key')
+	local member = redis.call('HGET', KEYS[1], 'member_json')
+	if not queue or not member or redis.call('ZREM', queue, member) == 0 then return 0 end
+	return redis.call('DEL', KEYS[1])
+`)
 
 func (m *RedisQueueManager) Dequeue(ctx context.Context, userID uuid.UUID) error {
-	trackerKey := m.UserTrackerKey(userID)
-	data, err := m.client.HGetAll(ctx, trackerKey).Result()
-	if err != nil || len(data) == 0 {
+	removed, err := cancelTicket.Run(ctx, m.client, []string{m.UserTrackerKey(userID)}).Int()
+	if err == nil && removed == 0 {
 		return ErrNotQueued
 	}
-	queueKey := data["queue_key"]
-	memberJSON := data["member_json"]
-
-	pipe := m.client.TxPipeline()
-	if queueKey != "" && memberJSON != "" {
-		// O(1) direct removal — no ZRANGE scan needed
-		pipe.ZRem(ctx, queueKey, memberJSON)
-	}
-	pipe.Del(ctx, trackerKey)
-	_, err = pipe.Exec(ctx)
 	return err
-}
-
-func (m *RedisQueueManager) AcquireLock(ctx context.Context, userID uuid.UUID, ttl time.Duration) (bool, error) {
-	lockKey := m.LockKey(userID)
-	success, err := m.client.SetNX(ctx, lockKey, "1", ttl).Result()
-	return success, err
-}
-
-func (m *RedisQueueManager) ReleaseLock(ctx context.Context, userID uuid.UUID) {
-	lockKey := m.LockKey(userID)
-	m.client.Del(ctx, lockKey)
 }
 
 func (m *RedisQueueManager) GetQueueCandidates(ctx context.Context, queueKey string) ([]QueueMember, error) {
@@ -139,59 +104,89 @@ func (m *RedisQueueManager) GetQueueCandidates(ctx context.Context, queueKey str
 	return candidates, nil
 }
 
-// RemoveExpiredMember removes only the stale queue entry, preserving any newer tracker.
-func (m *RedisQueueManager) RemoveExpiredMember(ctx context.Context, queueKey string, member QueueMember) error {
-	return m.client.ZRem(ctx, queueKey, member.rawJSON).Err()
-}
+// Reserve exact tickets together. A cancelled, replaced or already claimed
+// ticket cannot create another battle from a stale queue snapshot.
+var claimTickets = goredis.NewScript(`
+	for i, member in ipairs(ARGV) do
+		if redis.call('HGET', KEYS[i + 1], 'member_json') ~= member then
+			redis.call('ZREM', KEYS[1], member)
+			return 0
+		end
+		if not redis.call('ZSCORE', KEYS[1], member) then return 0 end
+	end
+	redis.call('ZREM', KEYS[1], unpack(ARGV))
+	return 1
+`)
 
-func (m *RedisQueueManager) ClaimBotCandidate(ctx context.Context, queueKey string, member QueueMember) error {
-	tracker := m.UserTrackerKey(member.UserID)
-	return m.client.Watch(ctx, func(tx *goredis.Tx) error {
-		raw, err := tx.HGet(ctx, tracker, "member_json").Result()
-		if errors.Is(err, goredis.Nil) || (err == nil && raw != member.rawJSON) {
-			if err := m.RemoveExpiredMember(ctx, queueKey, member); err != nil {
-				return err
-			}
-			return ErrNotQueued
-		}
-		if err != nil {
-			return err
-		}
-		_, err = tx.TxPipelined(ctx, func(pipe goredis.Pipeliner) error {
-			pipe.ZRem(ctx, queueKey, member.rawJSON)
-			pipe.Del(ctx, tracker)
-			return nil
-		})
-		return err
-	}, tracker)
-}
-
-// RemoveCandidates atomically removes two matched players from the queue using their
-// rawJSON (the exact sorted-set member value) — no additional ZRANGE scan needed.
-func (m *RedisQueueManager) RemoveCandidates(ctx context.Context, queueKey string, p1, p2 QueueMember) {
-	pipe := m.client.TxPipeline()
-	for _, p := range []QueueMember{p1, p2} {
-		pipe.ZRem(ctx, queueKey, p.rawJSON)
-		pipe.Del(ctx, m.UserTrackerKey(p.UserID))
+func (m *RedisQueueManager) claim(ctx context.Context, queue string, members []QueueMember) (bool, error) {
+	keys := []string{queue}
+	args := make([]interface{}, 0, len(members))
+	for _, member := range members {
+		keys = append(keys, m.UserTrackerKey(member.UserID))
+		args = append(args, member.rawJSON)
 	}
-	_, _ = pipe.Exec(ctx)
+	claimed, err := claimTickets.Run(ctx, m.client, keys, args...).Int()
+	return claimed == 1, err
+}
+
+var restoreTicket = goredis.NewScript(`
+	if redis.call('HGET', KEYS[2], 'member_json') == ARGV[1] then
+		return redis.call('ZADD', KEYS[1], ARGV[2], ARGV[1])
+	end
+	return 0
+`)
+
+func (m *RedisQueueManager) restore(ctx context.Context, queue string, member QueueMember) error {
+	return restoreTicket.Run(ctx, m.client, []string{queue, m.UserTrackerKey(member.UserID)}, member.rawJSON, member.EnqueuedAt).Err()
+}
+
+var expireTicket = goredis.NewScript(`
+	redis.call('ZREM', KEYS[1], ARGV[1])
+	if redis.call('HGET', KEYS[2], 'member_json') == ARGV[1] then redis.call('DEL', KEYS[2]) end
+	return 1
+`)
+
+func (m *RedisQueueManager) RemoveExpiredMember(ctx context.Context, queue string, member QueueMember) error {
+	return expireTicket.Run(ctx, m.client, []string{queue, m.UserTrackerKey(member.UserID)}, member.rawJSON).Err()
+}
+
+func resultKey(userID uuid.UUID) string {
+	return "matchmaking:result:" + userID.String()
+}
+
+func writeMatch(ctx context.Context, pipe goredis.Pipeliner, userID, battleID, opponentID uuid.UUID) {
+	key := resultKey(userID)
+	pipe.HSet(ctx, key, "battle_id", battleID.String(), "opponent_id", opponentID.String(), "matched_at", time.Now().Unix())
+	pipe.Expire(ctx, key, time.Minute)
+}
+
+func (m *RedisQueueManager) publishMatch(ctx context.Context, battleID, p1, p2 uuid.UUID, members []QueueMember) error {
+	_, err := m.client.TxPipelined(ctx, func(pipe goredis.Pipeliner) error {
+		for _, member := range members {
+			opponent := p2
+			if member.UserID == p2 {
+				opponent = p1
+			}
+			writeMatch(ctx, pipe, member.UserID, battleID, opponent)
+			pipe.Del(ctx, m.UserTrackerKey(member.UserID))
+		}
+		return nil
+	})
+	return err
 }
 
 func (m *RedisQueueManager) SetMatchedBattle(ctx context.Context, userID, battleID, opponentID uuid.UUID) {
-	key := fmt.Sprintf("matchmaking:result:%s", userID.String())
-	m.client.HSet(ctx, key, map[string]interface{}{
-		"battle_id":   battleID.String(),
-		"opponent_id": opponentID.String(),
-		"matched_at":  time.Now().Unix(),
+	_, _ = m.client.TxPipelined(ctx, func(pipe goredis.Pipeliner) error {
+		writeMatch(ctx, pipe, userID, battleID, opponentID)
+		return nil
 	})
-	m.client.Expire(ctx, key, 60*time.Second)
 }
 
 func (m *RedisQueueManager) CheckMatchedBattle(ctx context.Context, userID uuid.UUID) (*uuid.UUID, *uuid.UUID, error) {
-	key := fmt.Sprintf("matchmaking:result:%s", userID.String())
+	key := resultKey(userID)
 	data, err := m.client.HGetAll(ctx, key).Result()
 	if err != nil || len(data) == 0 {
-		return nil, nil, nil
+		return nil, nil, err
 	}
 
 	bID, err := uuid.Parse(data["battle_id"])

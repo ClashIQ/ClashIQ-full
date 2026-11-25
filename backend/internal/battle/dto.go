@@ -52,6 +52,7 @@ type PlayerAnswerSummary struct {
 }
 
 type BattleCompletedPayload struct {
+	BattleRatings
 	P1UserID       uuid.UUID  `json:"p1_user_id"`
 	P2UserID       uuid.UUID  `json:"p2_user_id"`
 	P1CorrectCount int        `json:"p1_correct_count"`
@@ -63,23 +64,28 @@ type BattleCompletedPayload struct {
 	IsDraw         bool       `json:"is_draw"`
 	P1FinalScore   float64    `json:"p1_final_score"`
 	P2FinalScore   float64    `json:"p2_final_score"`
-	P1RatingChange int        `json:"p1_rating_change"`
-	P2RatingChange int        `json:"p2_rating_change"`
-	P1NewRating    int        `json:"p1_new_rating"`
-	P2NewRating    int        `json:"p2_new_rating"`
+	RewardsSaved   bool       `json:"rewards_saved"`
 	P1XP           int        `json:"p1_xp_earned"`
 	P2XP           int        `json:"p2_xp_earned"`
 }
 
+type BattleRatings struct {
+	P1RatingChange int `json:"p1_rating_change"`
+	P2RatingChange int `json:"p2_rating_change"`
+	P1NewRating    int `json:"p1_new_rating"`
+	P2NewRating    int `json:"p2_new_rating"`
+}
+
 type BattleHistoryItem struct {
-	ID           uuid.UUID `json:"id"`
-	ExamName     string    `json:"exam_name"`
-	GameMode     string    `json:"game_mode"`
-	OpponentName string    `json:"opponent_name"`
-	OpponentAva  *string   `json:"opponent_avatar"`
-	YourScore    float64   `json:"your_score"`
-	TheirScore   float64   `json:"their_score"`
-	Result       string    `json:"result"` // WIN, LOSS, DRAW
-	RatingChange int       `json:"rating_change"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID             uuid.UUID `json:"id"`
+	ExamName       string    `json:"exam_name"`
+	GameMode       string    `json:"game_mode"`
+	OpponentName   string    `json:"opponent_name"`
+	OpponentRating int       `json:"opponent_rating"`
+	OpponentAva    *string   `json:"opponent_avatar"`
+	YourScore      float64   `json:"your_score"`
+	TheirScore     float64   `json:"their_score"`
+	Result         string    `json:"result"` // WIN, LOSS, DRAW
+	RatingChange   int       `json:"rating_change"`
+	CreatedAt      time.Time `json:"created_at"`
 }

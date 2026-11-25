@@ -6,7 +6,6 @@ import {
   ScrollView,
   Modal,
   ActivityIndicator,
-  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
@@ -40,6 +39,8 @@ export const BattleResultsView: React.FC<BattleResultsViewProps> = ({
   const [incomingRematchVisible, setIncomingRematchVisible] = useState(false);
   const [rematchStatusNotice, setRematchStatusNotice] = useState<string | null>(null);
 
+  const change = result.ratingChange;
+  const ratingColor = change > 0 ? Colors.status.success : change < 0 ? Colors.status.error : Colors.text.secondary;
   const isVictory = result.winner === 'player';
   const isDraw = result.winner === 'draw';
 
@@ -182,37 +183,23 @@ export const BattleResultsView: React.FC<BattleResultsViewProps> = ({
         <Text style={styles.heroTitle}>{outcomeTitle}</Text>
         <Text style={styles.heroSubtitle}>{outcomeSubtitle}</Text>
 
-        {/* ELO Rating & XP Pill */}
-        <View style={styles.rewardRow}>
-          {/* ELO Change */}
-          <View style={styles.rewardPill}>
-            <Ionicons
-              name={result.ratingChange >= 0 ? 'trending-up' : 'trending-down'}
-              size={16}
-              color={result.ratingChange >= 0 ? Colors.status.success : Colors.status.error}
-            />
-            <Text
-              style={[
-                styles.rewardPillText,
-                {
-                  color:
-                    result.ratingChange >= 0 ? Colors.status.success : Colors.status.error,
-                },
-              ]}
-            >
-              {result.ratingChange >= 0 ? `+${result.ratingChange}` : result.ratingChange} ELO
-            </Text>
-            <Text style={styles.newRatingSub}>({result.newRating})</Text>
+        {result.rewardsSaved === false ? (
+          <Text style={styles.heroSubtitle}>Match rewards could not be saved.</Text>
+        ) : (
+          <View style={styles.rewardRow}>
+            <View style={styles.rewardPill}>
+              <Ionicons name={change > 0 ? 'trending-up' : change < 0 ? 'trending-down' : 'remove'} size={16} color={ratingColor} />
+              <Text style={[styles.rewardPillText, { color: ratingColor }]}>
+                {change > 0 ? `+${change}` : change} Elo
+              </Text>
+              <Text style={styles.newRatingSub}>{result.newRating - change} → {result.newRating}</Text>
+            </View>
+            <View style={styles.rewardPill}>
+              <Ionicons name="flash" size={15} color={Colors.status.warning} />
+              <Text style={[styles.rewardPillText, { color: Colors.status.warning }]}>+{result.xpEarned} XP</Text>
+            </View>
           </View>
-
-          {/* XP Reward */}
-          <View style={styles.rewardPill}>
-            <Ionicons name="flash" size={15} color={Colors.status.warning} />
-            <Text style={[styles.rewardPillText, { color: Colors.status.warning }]}>
-              +{result.xpEarned} XP
-            </Text>
-          </View>
-        </View>
+        )}
       </View>
 
       {/* Head-to-Head Comparison Card */}
@@ -404,6 +391,8 @@ const styles = StyleSheet.create({
   },
   rewardRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
     alignItems: 'center',
     gap: Spacing[3],
     marginTop: Spacing[2],
@@ -425,7 +414,7 @@ const styles = StyleSheet.create({
   },
   newRatingSub: {
     ...Typography.caption,
-    fontSize: 10,
+    fontSize: 12,
     color: Colors.text.muted,
   },
   comparisonCard: {
