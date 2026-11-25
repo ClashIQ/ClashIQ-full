@@ -23,6 +23,8 @@ export class BattleSocketService {
   private reconnectTimeoutId: any = null;
   private serverClockOffsetMs = 0;
   private connectionAttempt = 0;
+  private heartbeatInterval: ReturnType<typeof setInterval> | null = null;
+  private lastMessageAt = 0;
 
   constructor() {}
 
@@ -81,6 +83,14 @@ export class BattleSocketService {
       this.ws.onopen = () => {
         this.setStatus('connected');
         this.reconnectAttempts = 0;
+        this.lastMessageAt = Date.now();
+        this.heartbeatInterval = setInterval(() => {
+          if (Date.now() - this.lastMessageAt > 45000) {
+            this.ws?.close();
+            return;
+          }
+          this.send('heartbeat');
+        }, 15000);
 
         // Step 2: Join Battle Room immediately on open
         if (this.battleId) {
@@ -93,6 +103,8 @@ export class BattleSocketService {
       };
 
       this.ws.onmessage = (event) => {
+        if (attempt !== this.connectionAttempt) return;
+        this.lastMessageAt = Date.now();
         try {
           const data = JSON.parse(event.data);
           const eventType = data.event_type || data.type;
@@ -242,6 +254,10 @@ export class BattleSocketService {
   }
 
   private cleanup(): void {
+    if (this.heartbeatInterval) {
+      clearInterval(this.heartbeatInterval);
+      this.heartbeatInterval = null;
+    }
     if (this.reconnectTimeoutId) {
       clearTimeout(this.reconnectTimeoutId);
       this.reconnectTimeoutId = null;

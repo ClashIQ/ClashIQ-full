@@ -39,11 +39,15 @@ type Handler struct {
 type CreateMatchFunc func(ctx context.Context, examID uuid.UUID, mode string, p1, p2 uuid.UUID) (*uuid.UUID, error)
 
 func NewHandler(hub *Hub, jwtManager *jwt.Manager, battleEngine *battle.BattleEngine) *Handler {
-	return &Handler{
+	handler := &Handler{
 		hub:          hub,
 		jwtManager:   jwtManager,
 		battleEngine: battleEngine,
 	}
+	hub.mu.Lock()
+	hub.commandHandler = handler.executeBattleCommand
+	hub.mu.Unlock()
+	return handler
 }
 
 // SetCreateMatch registers the match-creator callback used by the rematch system.
@@ -102,6 +106,7 @@ func (c *Client) readPump(h *Handler) {
 			break
 		}
 
+		_ = c.conn.SetReadDeadline(time.Now().Add(60 * time.Second))
 		var msg IncomingMessage
 		if err := json.Unmarshal(message, &msg); err != nil {
 			continue
@@ -115,37 +120,18 @@ func (c *Client) readPump(h *Handler) {
 			// Acknowledge connection
 			c.sendAck("joined_battle", msg.BattleID)
 
-		case "player_ready":
-			if err := h.battleEngine.MarkPlayerReady(ctx, msg.BattleID, c.userID); err != nil {
-				log.Printf("Battle readiness failed: battle=%s user=%s error=%v", msg.BattleID, c.userID, err)
-				c.sendAck("battle_unavailable", msg.BattleID)
-			} else {
-				log.Printf("Battle readiness accepted: battle=%s user=%s", msg.BattleID, c.userID)
-				c.sendAck("player_ready_ack", msg.BattleID)
-			}
-
-		case "sync_battle":
-			state, err := h.battleEngine.StateForPlayer(msg.BattleID, c.userID)
-			if err != nil {
-				c.sendAck("battle_unavailable", msg.BattleID)
-			} else {
-				c.sendEvent("battle_state", msg.BattleID, state)
-			}
-
-		case "submit_answer":
-			var sub battle.AnswerSubmission
-			err := json.Unmarshal(msg.Payload, &sub)
-			if err == nil {
-				if sub.ClientTimestamp.IsZero() {
-					sub.ClientTimestamp = time.Now()
+		case "player_ready", "sync_battle", "submit_answer":
+			event := h.executeBattleCommand(ctx, c.userID, msg)
+			if event == nil {
+				var err error
+				event, err = c.hub.forwardBattleCommand(ctx, c.userID, msg)
+				if err != nil {
+					log.Printf("Battle command unavailable: battle=%s user=%s event=%s error=%v", msg.BattleID, c.userID, msg.EventType, err)
+					c.sendAck("battle_unavailable", msg.BattleID)
+					continue
 				}
-				err = h.battleEngine.SubmitAnswer(ctx, msg.BattleID, c.userID, sub)
 			}
-			event := "answer_acknowledged"
-			if err != nil {
-				event = "answer_rejected"
-			}
-			c.sendEvent(event, msg.BattleID, map[string]uuid.UUID{"question_id": sub.QuestionID})
+			c.sendEvent(event.EventType, msg.BattleID, event.Payload)
 
 		case "heartbeat":
 			c.sendAck("heartbeat_ack", msg.BattleID)
@@ -215,4 +201,43 @@ func (c *Client) sendEvent(eventType string, battleID uuid.UUID, payload any) {
 	case c.send <- data:
 	default:
 	}
+}
+
+// executeBattleCommand returns nil when this instance does not own the battle.
+// The user ID comes from the authenticated socket and is checked before routing
+// any answer or returning a participant's private selection.
+func (h *Handler) executeBattleCommand(ctx context.Context, userID uuid.UUID, msg IncomingMessage) *EventEnvelope {
+	state, err := h.battleEngine.StateForPlayer(msg.BattleID, userID)
+	if err != nil {
+		return nil
+	}
+	event := &EventEnvelope{BattleID: msg.BattleID}
+	switch msg.EventType {
+	case "player_ready":
+		if err := h.battleEngine.MarkPlayerReady(ctx, msg.BattleID, userID); err != nil {
+			event.EventType = "battle_unavailable"
+		} else {
+			event.EventType = "player_ready_ack"
+		}
+	case "sync_battle":
+		event.EventType = "battle_state"
+		event.Payload = state
+	case "submit_answer":
+		var sub battle.AnswerSubmission
+		err := json.Unmarshal(msg.Payload, &sub)
+		if err == nil {
+			if sub.ClientTimestamp.IsZero() {
+				sub.ClientTimestamp = time.Now()
+			}
+			err = h.battleEngine.SubmitAnswer(ctx, msg.BattleID, userID, sub)
+		}
+		event.EventType = "answer_acknowledged"
+		if err != nil {
+			event.EventType = "answer_rejected"
+		}
+		event.Payload = map[string]uuid.UUID{"question_id": sub.QuestionID}
+	default:
+		return nil
+	}
+	return event
 }

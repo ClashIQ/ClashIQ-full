@@ -20,6 +20,7 @@ type EventEnvelope struct {
 	BattleID       uuid.UUID   `json:"battle_id"`
 	SequenceNumber int         `json:"sequence_number"`
 	Timestamp      string      `json:"timestamp"`
+	SourceID       string      `json:"source_id,omitempty"`
 	Payload        interface{} `json:"payload"`
 }
 
@@ -32,23 +33,30 @@ type Client struct {
 }
 
 type Hub struct {
-	clients     map[uuid.UUID]*Client
-	battleRooms map[uuid.UUID]map[uuid.UUID]*Client // battleID -> userID -> Client
-	register    chan *Client
-	unregister  chan *Client
-	broadcast   chan EventEnvelope
-	mu          sync.RWMutex
-	redisClient *goredis.Client
+	clients         map[uuid.UUID]*Client
+	battleRooms     map[uuid.UUID]map[uuid.UUID]*Client // battleID -> userID -> Client
+	register        chan *Client
+	unregister      chan *Client
+	broadcast       chan EventEnvelope
+	mu              sync.RWMutex
+	redisClient     *goredis.Client
+	instanceID      string
+	redisReady      chan struct{}
+	pendingCommands map[string]chan EventEnvelope
+	commandHandler  func(context.Context, uuid.UUID, IncomingMessage) *EventEnvelope
 }
 
 func NewHub(redisClient *goredis.Client) *Hub {
 	return &Hub{
-		clients:     make(map[uuid.UUID]*Client),
-		battleRooms: make(map[uuid.UUID]map[uuid.UUID]*Client),
-		register:    make(chan *Client),
-		unregister:  make(chan *Client),
-		broadcast:   make(chan EventEnvelope, 100),
-		redisClient: redisClient,
+		clients:         make(map[uuid.UUID]*Client),
+		battleRooms:     make(map[uuid.UUID]map[uuid.UUID]*Client),
+		register:        make(chan *Client),
+		unregister:      make(chan *Client),
+		broadcast:       make(chan EventEnvelope, 100),
+		redisClient:     redisClient,
+		instanceID:      uuid.NewString(),
+		redisReady:      make(chan struct{}),
+		pendingCommands: make(map[string]chan EventEnvelope),
 	}
 }
 
@@ -60,6 +68,8 @@ func (h *Hub) Run(ctx context.Context) {
 
 	for {
 		select {
+		case <-ctx.Done():
+			return
 		case client := <-h.register:
 			h.mu.Lock()
 			h.clients[client.userID] = client
@@ -80,6 +90,7 @@ func (h *Hub) BroadcastToBattle(battleID uuid.UUID, eventType string, payload in
 		EventType: eventType,
 		BattleID:  battleID,
 		Timestamp: time.Now().UTC().Format(wireTime),
+		SourceID:  h.instanceID,
 		Payload:   payload,
 	}
 
@@ -120,14 +131,46 @@ func (h *Hub) dispatchToLocalRoom(env EventEnvelope) {
 }
 
 func (h *Hub) subscribeRedisEvents(ctx context.Context) {
-	pubsub := h.redisClient.PSubscribe(ctx, "battle:events:*")
+	pubsub := h.redisClient.PSubscribe(ctx, "battle:events:*", battleCommandsChannel, battleRepliesPrefix+h.instanceID)
 	defer pubsub.Close()
 
+	// Do not publish a request before its reply subscription is established.
+	for {
+		if message, err := pubsub.Receive(ctx); err == nil {
+			if subscription, ok := message.(*goredis.Subscription); ok && subscription.Count >= 3 {
+				break
+			}
+			continue
+		} else {
+			log.Printf("Battle Redis subscription failed: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
+	close(h.redisReady)
 	ch := pubsub.Channel()
-	for msg := range ch {
-		var env EventEnvelope
-		if err := json.Unmarshal([]byte(msg.Payload), &env); err == nil {
-			h.dispatchToLocalRoom(env)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case msg, ok := <-ch:
+			if !ok {
+				return
+			}
+			switch msg.Channel {
+			case battleCommandsChannel:
+				go h.handleRemoteBattleCommand(ctx, []byte(msg.Payload))
+			case battleRepliesPrefix + h.instanceID:
+				h.handleBattleCommandReply([]byte(msg.Payload))
+			default:
+				var env EventEnvelope
+				if json.Unmarshal([]byte(msg.Payload), &env) == nil && env.SourceID != h.instanceID {
+					h.dispatchToLocalRoom(env)
+				}
+			}
 		}
 	}
 }

@@ -37,6 +37,7 @@ steps:
       - '--max-instances=10'
       - '--memory=1Gi'
       - '--cpu=1'
+      - '--no-cpu-throttling'  # Battle timers also run when the owning instance has no local socket
 
 images:
   - 'asia-south1-docker.pkg.dev/$PROJECT_ID/examarena/api:$COMMIT_SHA'

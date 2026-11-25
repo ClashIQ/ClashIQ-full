@@ -282,7 +282,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
     const battleId = battleSocket.getBattleId();
     const unsubscribe = battleSocket.on<{ battle_id: string }>('battle_unavailable', (event) => {
       if (event.battle_id === battleId) {
-        setStartupError('The server could not open this battle.');
+        setStartupError('Could not reach this battle. Reconnect or leave to start again.');
         setConnectionProblem(true);
       }
     });
@@ -582,8 +582,9 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
 
       {isLiveBattle && connectionProblem && (
         <View style={styles.opponentStatusBar}>
-          <Text style={styles.opponentStatusText}>Waiting for battle updates…</Text>
+          <Text style={styles.opponentStatusText}>{startupError || 'Waiting for battle updates…'}</Text>
           <Button title="Reconnect" onPress={reconnect} />
+          {startupError && <Button title="Leave Battle" onPress={onQuit} />}
         </View>
       )}
 
