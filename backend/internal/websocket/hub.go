@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"log"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	goredis "github.com/redis/go-redis/v9"
 )
+
+const wireTime = "2006-01-02T15:04:05.000Z07:00"
 
 type EventEnvelope struct {
 	EventID        string      `json:"event_id"`
@@ -76,6 +79,7 @@ func (h *Hub) BroadcastToBattle(battleID uuid.UUID, eventType string, payload in
 		EventID:   uuid.New().String(),
 		EventType: eventType,
 		BattleID:  battleID,
+		Timestamp: time.Now().UTC().Format(wireTime),
 		Payload:   payload,
 	}
 

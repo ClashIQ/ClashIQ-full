@@ -16,13 +16,13 @@ import type {
   BattlePlayer,
   BattleQuestion,
   BattleSessionResult,
-  RoundAnswer,
 } from '@/types/battle.types';
 import type {
   WSQuestionPayload,
   WSOpponentProgressPayload,
   WSQuestionResultPayload,
   WSBattleCompletedPayload,
+  WSPlayerBattleState,
 } from '@/types/api';
 
 interface LiveBattleArenaProps {
@@ -44,7 +44,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
   const currentQuestion = questions[currentQIndex];
 
   // Round states
-  const [timeLeft, setTimeLeft] = useState(currentQuestion.timeLimitSeconds);
+  const [timeLeft, setTimeLeft] = useState(currentQuestion?.timeLimitSeconds ?? 30);
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
   const [isAnswerLocked, setIsAnswerLocked] = useState(false);
   const [isTimerExpired, setIsTimerExpired] = useState(false);
@@ -74,23 +74,45 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
   const [serverDeadline, setServerDeadline] = useState<number | null>(null);
   const [startupError, setStartupError] = useState<string | null>(null);
 
+  const round = useRef<{ id: string; sequence: number; deadline: number; resolved: boolean } | null>(null);
+  const pendingAnswer = useRef<{ questionId: string; optionId: string; elapsedMs: number } | null>(null);
+  const finished = useRef(false);
+  const lastUpdate = useRef(0);
+  const [sendingAnswer, setSendingAnswer] = useState(false);
+  const [connectionProblem, setConnectionProblem] = useState(false);
+
   // Authoritative WebSocket Event Subscriptions
   useEffect(() => {
     if (!isLiveBattle) return;
 
-    const unsubQuestion = battleSocket.on<WSQuestionPayload>('question_received', (payload) => {
+    const battleId = battleSocket.getBattleId();
+    const belongs = (id?: string) => !id || id === battleId;
+    const received = () => {
+      lastUpdate.current = Date.now();
+      setConnectionProblem(false);
+      setStartupError(null);
+    };
+    const onQuestion = (payload: WSQuestionPayload) => {
+      if (!belongs(payload.battle_id) || finished.current) return;
       const qId = payload.id || payload.question_id || payload.questionId || '';
       const qText = payload.question_text || payload.text || '';
       const qNum = payload.sequence_number || (payload.questionIndex !== undefined ? payload.questionIndex + 1 : 1);
-      const deadlineEpoch = payload.serverDeadlineEpochMs || (payload.deadline ? new Date(payload.deadline).getTime() : Date.now() + 30000);
-      const duration = payload.duration_seconds || Math.max(10, Math.ceil((deadlineEpoch - Date.now()) / 1000));
+      if (!qId || (round.current && qNum <= round.current.sequence)) return;
+      const duration = payload.duration_seconds || 30;
+      const parsedDeadline = payload.serverDeadlineEpochMs ?? Date.parse(payload.deadline);
+      const now = battleSocket.getServerNowEpochMs();
+      const deadlineEpoch = Number.isFinite(parsedDeadline) ? parsedDeadline : now + duration * 1000;
+      round.current = { id: qId, sequence: qNum, deadline: deadlineEpoch, resolved: false };
+      pendingAnswer.current = null;
+      setSendingAnswer(false);
+      received();
 
       setServerQuestion({
         id: qId,
         questionNumber: qNum,
         text: qText,
-        subject: currentQuestion?.subject || 'Exam',
-        topic: currentQuestion?.topic || 'General',
+        subject: questions[qNum - 1]?.subject || 'Exam',
+        topic: questions[qNum - 1]?.topic || 'General',
         timeLimitSeconds: duration,
         options: (payload.options || []).map((o) => ({
           id: o.id,
@@ -101,23 +123,33 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
         explanation: '',
       });
       setServerDeadline(deadlineEpoch);
-      setTimeLeft(Math.max(0, Math.ceil((deadlineEpoch - battleSocket.getServerNowEpochMs()) / 1000)));
+      setTimeLeft(Math.max(0, Math.min(duration, Math.ceil((deadlineEpoch - now) / 1000))));
       setSelectedOptionId(null);
       setIsAnswerLocked(false);
       setIsTimerExpired(false);
       setOpponentAnswered(false);
       setLiveRoundResult(null);
       setCurrentQIndex(qNum - 1);
-    });
+    };
+    const unsubQuestion = battleSocket.on<WSQuestionPayload>('question_received', onQuestion);
 
     const unsubOpponent = battleSocket.on<WSOpponentProgressPayload>('opponent_progress', (payload) => {
+      if (!belongs(payload.battle_id) || (payload.question_id && payload.question_id !== round.current?.id)) return;
       const recipientId = payload.opponent_id || payload.opponentId;
       if (recipientId === player.id && (payload.opponent_answered || payload.answered)) {
+        received();
         setOpponentAnswered(true);
       }
     });
 
-    const unsubResult = battleSocket.on<WSQuestionResultPayload>('question_result', (payload) => {
+    const onResult = (payload: WSQuestionResultPayload) => {
+      const current = round.current;
+      if (!belongs(payload.battle_id) || !current || current.resolved || finished.current ||
+          (payload.question_id || payload.questionId) !== current.id) return;
+      current.resolved = true;
+      pendingAnswer.current = null;
+      setSendingAnswer(false);
+      received();
       setIsAnswerLocked(true);
       const isP1 = payload.p1_result?.user_id === player.id;
       const myResult = isP1 ? payload.p1_result : payload.p2_result;
@@ -152,9 +184,12 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
             }
           : null
       );
-    });
+    };
+    const unsubResult = battleSocket.on<WSQuestionResultPayload>('question_result', onResult);
 
-    const unsubCompleted = battleSocket.on<WSBattleCompletedPayload>('battle_completed', (payload) => {
+    const onCompleted = (payload: WSBattleCompletedPayload) => {
+      if (!belongs(payload.battle_id) || finished.current) return;
+      finished.current = true;
       const winnerId = payload.winner_id || payload.winnerId;
       let winner: 'player' | 'opponent' | 'draw' = 'draw';
       if (winnerId === player.id) winner = 'player';
@@ -181,15 +216,65 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
         newRating,
         rewardsSaved: payload.rewards_saved !== false,
       });
+    };
+    const unsubCompleted = battleSocket.on<WSBattleCompletedPayload>('battle_completed', onCompleted);
+
+    const unsubState = battleSocket.on<WSPlayerBattleState>('battle_state', (state) => {
+      if (!belongs(state.battle_id) || finished.current) return;
+      received();
+      if (state.completed) {
+        onCompleted(state.completed);
+        return;
+      }
+      if (!state.question) return;
+      onQuestion(state.question);
+      const current = round.current;
+      if (current?.id !== state.question.id) return;
+      if (state.result) {
+        onResult(state.result);
+        return;
+      }
+      if (current.resolved) return;
+      if (state.opponent_answered) setOpponentAnswered(true);
+      if (state.selected_option_id) {
+        pendingAnswer.current = null;
+        setSendingAnswer(false);
+        setSelectedOptionId(state.selected_option_id);
+        setIsAnswerLocked(true);
+      } else if (battleSocket.getServerNowEpochMs() < current.deadline) {
+        const pending = pendingAnswer.current;
+        if (pending && pending.questionId === current.id) {
+          battleSocket.submitAnswer(pending.questionId, pending.optionId, pending.elapsedMs);
+        } else {
+          setSelectedOptionId(null);
+          setIsAnswerLocked(false);
+        }
+      }
+    });
+    type AnswerReply = { battle_id: string; question_id?: string };
+    const unsubAck = battleSocket.on<AnswerReply>('answer_acknowledged', (reply) => {
+      if (!belongs(reply.battle_id) || (reply.question_id && reply.question_id !== round.current?.id)) return;
+      received();
+      pendingAnswer.current = null;
+      setSendingAnswer(false);
+    });
+    const unsubRejected = battleSocket.on<AnswerReply>('answer_rejected', (reply) => {
+      if (!belongs(reply.battle_id) || reply.question_id !== round.current?.id) return;
+      pendingAnswer.current = null;
+      setSendingAnswer(false);
+      battleSocket.requestBattleState();
     });
 
     return () => {
+      unsubState();
+      unsubAck();
+      unsubRejected();
       unsubQuestion();
       unsubOpponent();
       unsubResult();
       unsubCompleted();
     };
-  }, [isLiveBattle, currentQuestion, player.id, player.rating, onFinish]);
+  }, [isLiveBattle, questions, player.id, player.rating, onFinish]);
 
   // Register the arena listeners above before readiness can trigger a question.
   useEffect(() => {
@@ -198,10 +283,18 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
     const unsubscribe = battleSocket.on<{ battle_id: string }>('battle_unavailable', (event) => {
       if (event.battle_id === battleId) {
         setStartupError('The server could not open this battle.');
+        setConnectionProblem(true);
       }
     });
+    const offStatus = battleSocket.onStatusChange((status) => {
+      if (status === 'reconnecting' || status === 'error' || status === 'disconnected') setConnectionProblem(true);
+    });
     battleSocket.sendPlayerReady();
-    return unsubscribe;
+    battleSocket.requestBattleState();
+    return () => {
+      offStatus();
+      unsubscribe();
+    };
   }, [isLiveBattle]);
 
   useEffect(() => {
@@ -240,27 +333,48 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
     return () => clearTimeout(oppTimer);
   }, [currentQIndex, currentQuestion, isLiveBattle, opponent.rating]);
 
-  // 2. Countdown timer loop (Authoritative monotonic deadline when connected, interval when offline)
+  // A submitted answer locks the choices. The live clock continues until the result.
+  const liveQuestionId = serverQuestion?.id;
+  const liveDuration = serverQuestion?.timeLimitSeconds ?? 30;
   useEffect(() => {
-    if (isAnswerLocked || isTimerExpired) return;
+    if (!isLiveBattle || !liveQuestionId || !serverDeadline || liveRoundResult) return;
+    const tick = () => {
+      const left = Math.ceil((serverDeadline - battleSocket.getServerNowEpochMs()) / 1000);
+      setTimeLeft(Math.max(0, Math.min(liveDuration, left)));
+      if (left <= 0) {
+        setIsAnswerLocked(true);
+        setIsTimerExpired(true);
+        clearInterval(timer);
+      }
+    };
+    const timer = setInterval(tick, 250);
+    tick();
+    return () => clearInterval(timer);
+  }, [isLiveBattle, liveQuestionId, serverDeadline, liveDuration, liveRoundResult]);
 
-    if (isLiveBattle && !serverDeadline) return;
+  // Recover dropped results and next-question frames without advancing a rated round locally.
+  useEffect(() => {
+    if (!isLiveBattle || !liveQuestionId || !serverDeadline) return;
+    const afterDeadline = Math.max(1000, serverDeadline - battleSocket.getServerNowEpochMs() + 1000);
+    const delay = liveRoundResult ? 5000 : isAnswerLocked ? Math.min(6500, afterDeadline) : afterDeadline;
+    let retry: ReturnType<typeof setInterval> | undefined;
+    const sync = () => {
+      if (Date.now() - lastUpdate.current > 12_000) setConnectionProblem(true);
+      battleSocket.requestBattleState();
+    };
+    const initial = setTimeout(() => {
+      sync();
+      retry = setInterval(sync, 4000);
+    }, delay);
+    return () => {
+      clearTimeout(initial);
+      clearInterval(retry);
+    };
+  }, [isLiveBattle, liveQuestionId, serverDeadline, isAnswerLocked, liveRoundResult]);
 
-    if (isLiveBattle && serverDeadline) {
-      const interval = setInterval(() => {
-        const remaining = Math.max(
-          0,
-          Math.ceil((serverDeadline - battleSocket.getServerNowEpochMs()) / 1000)
-        );
-        setTimeLeft(remaining);
-        if (remaining <= 0) {
-          clearInterval(interval);
-          handleTimeout();
-        }
-      }, 250);
-      return () => clearInterval(interval);
-    }
-
+  // The offline simulation owns its own clock.
+  useEffect(() => {
+    if (isLiveBattle || isAnswerLocked || isTimerExpired) return;
     if (timeLeft <= 0) {
       handleTimeout();
       return;
@@ -271,7 +385,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [timeLeft, isAnswerLocked, isTimerExpired, isLiveBattle, serverDeadline]);
+  }, [timeLeft, isAnswerLocked, isTimerExpired, isLiveBattle]);
 
   // 3. Handle Player Timeout
   const handleTimeout = () => {
@@ -284,7 +398,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
 
   // 4. Handle Player Answer Submission
   const handleOptionPress = (optionId: string) => {
-    if (isAnswerLocked || isTimerExpired) return;
+    if (isAnswerLocked || isTimerExpired || (isLiveBattle && pendingAnswer.current)) return;
 
     setSelectedOptionId(optionId);
     setIsAnswerLocked(true);
@@ -293,7 +407,10 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
 
     // Send authoritative WebSocket submission to server
     if (isLiveBattle) {
-      battleSocket.submitAnswer(activeQuestion.id, optionId, timeSpent * 1000);
+      const elapsedMs = Math.max(0, timeSpent * 1000);
+      pendingAnswer.current = { questionId: activeQuestion.id, optionId, elapsedMs };
+      setSendingAnswer(true);
+      if (!battleSocket.submitAnswer(activeQuestion.id, optionId, elapsedMs)) setConnectionProblem(true);
       return;
     }
 
@@ -383,10 +500,16 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
     }
   };
 
+  const reconnect = () => {
+    const id = battleSocket.getBattleId();
+    if (id) void battleSocket.connect(id);
+  };
+
   if (isLiveBattle && !serverQuestion) {
     return (
       <View style={styles.container}>
         <Text style={styles.questionText}>{startupError || 'Waiting for the battle to start…'}</Text>
+        {startupError && <Button title="Reconnect" onPress={reconnect} />}
         {startupError && <Button title="Leave Battle" onPress={onQuit} />}
       </View>
     );
@@ -457,6 +580,13 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
         </Text>
       </View>
 
+      {isLiveBattle && connectionProblem && (
+        <View style={styles.opponentStatusBar}>
+          <Text style={styles.opponentStatusText}>Waiting for battle updates…</Text>
+          <Button title="Reconnect" onPress={reconnect} />
+        </View>
+      )}
+
       {/* Timer Bar */}
       <View style={styles.timerContainer}>
         <View style={styles.timerRow}>
@@ -476,7 +606,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
             </Text>
           </View>
           {isTimerExpired && (
-            <Text style={styles.timeExpiredBadge}>Time's Up!</Text>
+            <Text style={styles.timeExpiredBadge}>Time is up</Text>
           )}
         </View>
         <ProgressBar
@@ -566,7 +696,7 @@ export const LiveBattleArena: React.FC<LiveBattleArenaProps> = ({
 
       {isLiveBattle && isRoundFinished && !showRoundResult && (
         <Text style={styles.oppResultText}>
-          {isTimerExpired ? 'Time is up. Waiting for the result…' : 'Answer locked. Waiting for the result…'}
+          {sendingAnswer ? 'Sending your answer…' : isTimerExpired ? 'Time is up. Waiting for the result…' : 'Answer locked. Waiting for the result…'}
         </Text>
       )}
 

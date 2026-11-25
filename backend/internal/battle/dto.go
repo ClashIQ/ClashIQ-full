@@ -15,6 +15,16 @@ type BattleQuestionDTO struct {
 	Marks           float64   `json:"marks"`
 	Options         []Option  `json:"options"`
 	Deadline        time.Time `json:"deadline"`
+	DeadlineEpochMS int64     `json:"serverDeadlineEpochMs"`
+}
+
+// PlayerBattleState is the public round plus this participant's accepted choice.
+type PlayerBattleState struct {
+	Question         *BattleQuestionDTO      `json:"question,omitempty"`
+	SelectedOptionID *uuid.UUID              `json:"selected_option_id,omitempty"`
+	OpponentAnswered bool                    `json:"opponent_answered"`
+	Result           *QuestionResultPayload  `json:"result,omitempty"`
+	Completed        *BattleCompletedPayload `json:"completed,omitempty"`
 }
 
 type Option struct {

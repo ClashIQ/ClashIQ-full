@@ -22,6 +22,7 @@ export class BattleSocketService {
   private maxReconnectAttempts = 5;
   private reconnectTimeoutId: any = null;
   private serverClockOffsetMs = 0;
+  private connectionAttempt = 0;
 
   constructor() {}
 
@@ -67,8 +68,9 @@ export class BattleSocketService {
     }
 
     this.setStatus('connecting');
-
+    const attempt = ++this.connectionAttempt;
     const token = await TokenStorage.getAccessToken();
+    if (attempt !== this.connectionAttempt || !this.battleId) return;
     const baseWsUrl = customWsUrl || API_CONFIG.WS_URL;
     // Step 1: Open WebSocket Connection: ws://<HOST>/ws?token=<ACCESS_TOKEN>
     const wsUrl = `${baseWsUrl}?token=${encodeURIComponent(token || '')}`;
@@ -83,7 +85,10 @@ export class BattleSocketService {
         // Step 2: Join Battle Room immediately on open
         if (this.battleId) {
           this.send('join_battle', { battle_id: this.battleId });
-          if (this.readyBattleId === this.battleId) this.sendPlayerReady(this.battleId);
+          if (this.readyBattleId === this.battleId) {
+            this.sendPlayerReady(this.battleId);
+            this.requestBattleState();
+          }
         }
       };
 
@@ -130,9 +135,9 @@ export class BattleSocketService {
     }, delay);
   }
 
-  public send(eventType: string, data: Record<string, any> = {}): void {
+  public send(eventType: string, data: Record<string, any> = {}): boolean {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      return;
+      return false;
     }
 
     // Server contract: payload must have event_type at root
@@ -142,7 +147,12 @@ export class BattleSocketService {
       ...data,
     };
 
-    this.ws.send(JSON.stringify(payload));
+    try {
+      this.ws.send(JSON.stringify(payload));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   // Step 3: Send Player Ready
@@ -153,11 +163,15 @@ export class BattleSocketService {
     this.send('player_ready', { battle_id: id });
   }
 
-  // Step 6: Submit Answer
-  public submitAnswer(questionId: string, selectedOptionId: string, responseTimeMs: number): void {
-    if (!this.battleId) return;
+  public requestBattleState(): boolean {
+    return this.send('sync_battle');
+  }
 
-    this.send('submit_answer', {
+  // Step 6: Submit Answer
+  public submitAnswer(questionId: string, selectedOptionId: string, responseTimeMs: number): boolean {
+    if (!this.battleId) return false;
+
+    return this.send('submit_answer', {
       battle_id: this.battleId,
       payload: {
         question_id: questionId,
@@ -198,10 +212,8 @@ export class BattleSocketService {
   }
 
   private dispatch(event: string, data: any) {
-    if (data?.timestamp || data?.deadline) {
-      const serverTime = data.timestamp ? new Date(data.timestamp).getTime() : Date.now();
-      this.serverClockOffsetMs = serverTime - Date.now();
-    }
+    const serverTime = Date.parse(data?.timestamp);
+    if (Number.isFinite(serverTime)) this.serverClockOffsetMs = serverTime - Date.now();
 
     const cbs = this.listeners.get(event);
     if (cbs) {
@@ -222,6 +234,7 @@ export class BattleSocketService {
   }
 
   public disconnect(): void {
+    this.connectionAttempt++;
     this.cleanup();
     this.battleId = null;
     this.readyBattleId = null;

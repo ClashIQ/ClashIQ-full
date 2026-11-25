@@ -19,6 +19,7 @@ var (
 	ErrNotYourTurn     = errors.New("answer already submitted for this question")
 	ErrDeadlineExpired = errors.New("answer deadline has expired")
 	ErrBattleComplete  = errors.New("battle is already complete")
+	ErrRoundClosed     = errors.New("this question is no longer open")
 )
 
 type EventBroadcaster func(battleID uuid.UUID, eventType string, payload interface{})
@@ -56,8 +57,11 @@ type ActiveBattleRoom struct {
 	CurrentDeadline   time.Time
 	QuestionStartTime time.Time
 
-	mu          sync.RWMutex
-	cancelTimer context.CancelFunc
+	mu             sync.RWMutex
+	deadlineTimer  *time.Timer
+	publicQuestion *BattleQuestionDTO
+	roundResult    *QuestionResultPayload
+	completed      *BattleCompletedPayload
 }
 
 // rematchState tracks per-battle rematch requests.
@@ -153,11 +157,13 @@ func (e *BattleEngine) createBattleRoom(ctx context.Context, examID uuid.UUID, m
 		P1: &PlayerState{
 			UserID:         p1ID,
 			Rating:         record.Config.P1Rating,
+			IsReady:        p1ID == BotUserID,
 			ReconnectToken: p1Token,
 		},
 		P2: &PlayerState{
 			UserID:         p2ID,
 			Rating:         record.Config.P2Rating,
+			IsReady:        p2ID == BotUserID,
 			ReconnectToken: p2Token,
 		},
 		Questions:     questions,
@@ -200,6 +206,9 @@ func (e *BattleEngine) MarkPlayerReady(ctx context.Context, battleID, userID uui
 		room.P1.IsReady = true
 	} else if room.P2.UserID == userID {
 		room.P2.IsReady = true
+	} else {
+		room.mu.Unlock()
+		return ErrBattleNotFound
 	}
 
 	shouldStart := room.P1.IsReady && room.P2.IsReady && room.Status == "MATCHED"
@@ -232,10 +241,15 @@ func (e *BattleEngine) deliverNextQuestion(ctx context.Context, battleID uuid.UU
 	}
 
 	room.mu.Lock()
+	if room.Status != "STARTING" && room.Status != "INTERMISSION" {
+		room.mu.Unlock()
+		return
+	}
 	room.CurrentQIndex++
 
 	// Check if all questions are finished
 	if room.CurrentQIndex >= len(room.Questions) {
+		room.Status = "FINALIZING"
 		room.mu.Unlock()
 		e.completeBattle(ctx, battleID)
 		return
@@ -246,6 +260,8 @@ func (e *BattleEngine) deliverNextQuestion(ctx context.Context, battleID uuid.UU
 	room.QuestionStartTime = time.Now()
 	deadline := room.QuestionStartTime.Add(time.Duration(durationSec)*time.Second + 500*time.Millisecond) // 500ms network buffer
 	room.CurrentDeadline = deadline
+	room.Status = "IN_PROGRESS"
+	room.roundResult = nil
 
 	// Reset player question state
 	room.P1.HasAnsweredQ = false
@@ -272,24 +288,21 @@ func (e *BattleEngine) deliverNextQuestion(ctx context.Context, battleID uuid.UU
 		Marks:           q.Marks,
 		Options:         clientOptions,
 		Deadline:        deadline,
+		DeadlineEpochMS: deadline.UnixMilli(),
+	}
+	room.publicQuestion = &payload
+	// Arm both paths before publishing. Redis or a slow client must not delay the round timers.
+	room.deadlineTimer = time.AfterFunc(time.Until(deadline), func() {
+		e.evaluateCurrentQuestion(context.Background(), battleID, q.ID)
+	})
+	for _, player := range []*PlayerState{room.P1, room.P2} {
+		if player.UserID == BotUserID {
+			e.scheduleBotAnswer(battleID, q, player.Rating)
+		}
 	}
 	room.mu.Unlock()
 
-	// Broadcast question_received
 	e.broadcast(battleID, "question_received", payload)
-
-	// Set authoritative server timer: when deadline hits, evaluate question results
-	timerCtx, cancel := context.WithCancel(context.Background())
-	room.cancelTimer = cancel
-
-	time.AfterFunc(time.Duration(durationSec)*time.Second+500*time.Millisecond, func() {
-		select {
-		case <-timerCtx.Done():
-			return // Timer was cancelled because both answered early
-		default:
-			e.evaluateCurrentQuestion(context.Background(), battleID)
-		}
-	})
 }
 
 func (e *BattleEngine) SubmitAnswer(ctx context.Context, battleID, userID uuid.UUID, sub AnswerSubmission) error {
@@ -302,6 +315,10 @@ func (e *BattleEngine) SubmitAnswer(ctx context.Context, battleID, userID uuid.U
 	}
 
 	room.mu.Lock()
+	if room.Status != "IN_PROGRESS" || room.publicQuestion.ID != sub.QuestionID {
+		room.mu.Unlock()
+		return ErrRoundClosed
+	}
 	if time.Now().After(room.CurrentDeadline) {
 		room.mu.Unlock()
 		return ErrDeadlineExpired
@@ -328,32 +345,27 @@ func (e *BattleEngine) SubmitAnswer(ctx context.Context, battleID, userID uuid.U
 	player.HasAnsweredQ = true
 	player.LastAnswer = &sub
 
-	// Notify peer that opponent has made their move
 	bothAnswered := room.P1.HasAnsweredQ && room.P2.HasAnsweredQ
 	room.mu.Unlock()
 
+	if bothAnswered {
+		go e.evaluateCurrentQuestion(context.Background(), battleID, sub.QuestionID)
+	}
 	opponentID := room.P2.UserID
 	if !isP1 {
 		opponentID = room.P1.UserID
 	}
 	e.broadcast(battleID, "opponent_progress", map[string]interface{}{
 		"battle_id":         battleID,
+		"question_id":       sub.QuestionID,
 		"opponent_answered": true,
 		"opponent_id":       opponentID,
 	})
 
-	// If both players have answered, cancel the remaining timer and evaluate immediately!
-	if bothAnswered {
-		if room.cancelTimer != nil {
-			room.cancelTimer()
-		}
-		go e.evaluateCurrentQuestion(context.Background(), battleID)
-	}
-
 	return nil
 }
 
-func (e *BattleEngine) evaluateCurrentQuestion(ctx context.Context, battleID uuid.UUID) {
+func (e *BattleEngine) evaluateCurrentQuestion(ctx context.Context, battleID, questionID uuid.UUID) {
 	e.roomsMu.RLock()
 	room, exists := e.rooms[battleID]
 	e.roomsMu.RUnlock()
@@ -363,6 +375,12 @@ func (e *BattleEngine) evaluateCurrentQuestion(ctx context.Context, battleID uui
 	}
 
 	room.mu.Lock()
+	if room.Status != "IN_PROGRESS" || room.publicQuestion.ID != questionID {
+		room.mu.Unlock()
+		return
+	}
+	room.Status = "INTERMISSION"
+	room.deadlineTimer.Stop()
 	q := room.Questions[room.CurrentQIndex]
 
 	// Find correct option ID and explanation
@@ -408,30 +426,18 @@ func (e *BattleEngine) evaluateCurrentQuestion(ctx context.Context, battleID uui
 		P1Result:        p1Summary,
 		P2Result:        p2Summary,
 	}
-	room.mu.Unlock()
-
-	// Persist both answers in PostgreSQL asynchronously
-	go func() {
-		var p1Opt *uuid.UUID
-		if room.P1.LastAnswer != nil {
-			p1Opt = room.P1.LastAnswer.SelectedOptionID
-		}
-		_ = e.repo.RecordAnswer(context.Background(), battleID, q.ID, room.P1.UserID, p1Opt, nil, p1Summary.IsCorrect, p1Summary.ResponseTimeMS, p1Summary.ScoreAwarded, p1Summary.SpeedBonus)
-
-		var p2Opt *uuid.UUID
-		if room.P2.LastAnswer != nil {
-			p2Opt = room.P2.LastAnswer.SelectedOptionID
-		}
-		_ = e.repo.RecordAnswer(context.Background(), battleID, q.ID, room.P2.UserID, p2Opt, nil, p2Summary.IsCorrect, p2Summary.ResponseTimeMS, p2Summary.ScoreAwarded, p2Summary.SpeedBonus)
-	}()
-
-	// Broadcast question_result
-	e.broadcast(battleID, "question_result", payload)
-
-	// Wait 3 seconds for result animation, then deliver next question
+	room.roundResult = &payload
 	time.AfterFunc(3*time.Second, func() {
 		e.deliverNextQuestion(context.Background(), battleID)
 	})
+	room.mu.Unlock()
+
+	go func() {
+		for _, result := range []PlayerAnswerSummary{p1Summary, p2Summary} {
+			_ = e.repo.RecordAnswer(context.Background(), battleID, q.ID, result.UserID, result.SelectedOption, nil, result.IsCorrect, result.ResponseTimeMS, result.ScoreAwarded, result.SpeedBonus)
+		}
+	}()
+	e.broadcast(battleID, "question_result", payload)
 }
 
 func (e *BattleEngine) gradePlayerAnswer(p *PlayerState, qID, correctOptID uuid.UUID, durationSec int, qStartTime time.Time) PlayerAnswerSummary {
@@ -486,17 +492,14 @@ func averageResponseSeconds(player *PlayerState) float64 {
 }
 
 func (e *BattleEngine) completeBattle(ctx context.Context, battleID uuid.UUID) {
-	e.roomsMu.Lock()
-	room, exists := e.rooms[battleID]
-	if !exists {
-		e.roomsMu.Unlock()
+	e.roomsMu.RLock()
+	room := e.rooms[battleID]
+	e.roomsMu.RUnlock()
+	if room == nil {
 		return
 	}
-	delete(e.rooms, battleID)
-	e.roomsMu.Unlock()
 
 	room.mu.Lock()
-	room.Status = "COMPLETED"
 
 	// Apply 4-tier tie breaking
 	winnerCode := DetermineWinner(
@@ -546,107 +549,67 @@ func (e *BattleEngine) completeBattle(ctx context.Context, battleID uuid.UUID) {
 		}
 	}
 
-	// Broadcast battle_completed
+	room.mu.Lock()
+	room.Status = "COMPLETED"
+	room.completed = &payload
+	room.Questions = nil
+	room.mu.Unlock()
+
+	// Keep the final result briefly for clients reconnecting during the last round.
+	time.AfterFunc(2*time.Minute, func() {
+		e.roomsMu.Lock()
+		delete(e.rooms, battleID)
+		e.roomsMu.Unlock()
+	})
 	e.broadcast(battleID, "battle_completed", payload)
 }
 
 // ─── Bot Player ──────────────────────────────────────────────────────────────
 
-// RunBotPlayer starts a goroutine that plays automatically for the bot user in
-// the given battle. The bot marks itself ready immediately, then auto-answers
-// each question after a random delay (3-8 seconds).
-func (e *BattleEngine) RunBotPlayer(battleID, botUserID uuid.UUID) {
-	// Mark bot ready after a short natural delay
-	time.AfterFunc(1*time.Second, func() {
-		ctx := context.Background()
-		_ = e.MarkPlayerReady(ctx, battleID, botUserID)
-	})
-
-	// Subscribe to question events on this room
-	go e.botAnswerLoop(battleID, botUserID)
-}
-
-func (e *BattleEngine) botAnswerLoop(battleID, botUserID uuid.UUID) {
-	// Poll the room every 500ms, detect when a new question arrives and auto-answer
-	var lastQIndex = -1
-
-	ticker := time.NewTicker(500 * time.Millisecond)
-	defer ticker.Stop()
-
-	for range ticker.C {
-		e.roomsMu.RLock()
-		room, exists := e.rooms[battleID]
-		e.roomsMu.RUnlock()
-
-		if !exists {
-			return // Battle over, room removed
-		}
-
-		room.mu.RLock()
-		currentIdx := room.CurrentQIndex
-		status := room.Status
-		bot := room.P2
-		if room.P1.UserID == botUserID {
-			bot = room.P1
-		}
-		hasAnswered, accuracy := bot.HasAnsweredQ, botAccuracy(bot.Rating)
-		var currentQ *question.QuestionDTO
-		if currentIdx >= 0 && currentIdx < len(room.Questions) {
-			q := room.Questions[currentIdx]
-			currentQ = &q
-		}
-		room.mu.RUnlock()
-
-		if status == "COMPLETED" {
-			return
-		}
-
-		// New question appeared that the bot hasn't answered yet
-		if currentIdx > lastQIndex && currentQ != nil && !hasAnswered {
-			lastQIndex = currentIdx
-
-			q := *currentQ
-			var chosenOptID *uuid.UUID
-			var correctOptID uuid.UUID
-			for _, o := range q.Options {
-				if o.IsCorrect {
-					correctOptID = o.ID
-				}
-			}
-
-			if rand.Float64() < accuracy {
-				chosenOptID = &correctOptID
-			} else {
-				// Pick a random wrong option
-				for _, o := range q.Options {
-					if o.ID != correctOptID {
-						id := o.ID
-						chosenOptID = &id
-						break
-					}
-				}
-			}
-
-			// Random answer delay 2–6 seconds
-			delay := time.Duration(2000+rand.Intn(4000)) * time.Millisecond
-
-			capturedBattleID := battleID
-			capturedBotUserID := botUserID
-			capturedQID := q.ID
-			capturedOptID := chosenOptID
-
-			time.AfterFunc(delay, func() {
-				sub := AnswerSubmission{
-					QuestionID:       capturedQID,
-					SelectedOptionID: capturedOptID,
-					ClientTimestamp:  time.Now(),
-					ResponseTimeMS:   int(delay.Milliseconds()),
-				}
-				ctx := context.Background()
-				_ = e.SubmitAnswer(ctx, capturedBattleID, capturedBotUserID, sub)
-			})
+func (e *BattleEngine) scheduleBotAnswer(battleID uuid.UUID, q question.QuestionDTO, rating int) {
+	var correct, wrong *uuid.UUID
+	for _, opt := range q.Options {
+		if opt.IsCorrect && correct == nil {
+			correct = &opt.ID
+		} else if !opt.IsCorrect && wrong == nil {
+			wrong = &opt.ID
 		}
 	}
+	chosen := wrong
+	if wrong == nil || (correct != nil && rand.Float64() < botAccuracy(rating)) {
+		chosen = correct
+	}
+	delay := time.Duration(2000+rand.Intn(4000)) * time.Millisecond
+	time.AfterFunc(delay, func() {
+		_ = e.SubmitAnswer(context.Background(), battleID, BotUserID, AnswerSubmission{
+			QuestionID: q.ID, SelectedOptionID: chosen, ClientTimestamp: time.Now(), ResponseTimeMS: int(delay.Milliseconds()),
+		})
+	})
+}
+
+// StateForPlayer restores the current question (or final result) after a missed frame.
+// A player's choice is private until the normal round result has been published.
+func (e *BattleEngine) StateForPlayer(battleID, userID uuid.UUID) (*PlayerBattleState, error) {
+	e.roomsMu.RLock()
+	room := e.rooms[battleID]
+	e.roomsMu.RUnlock()
+	if room == nil {
+		return nil, ErrBattleNotFound
+	}
+	room.mu.RLock()
+	defer room.mu.RUnlock()
+	player, opponent := room.P1, room.P2
+	if userID == room.P2.UserID {
+		player, opponent = opponent, player
+	}
+	if userID != player.UserID {
+		return nil, ErrBattleNotFound
+	}
+	state := &PlayerBattleState{Question: room.publicQuestion, Result: room.roundResult, Completed: room.completed, OpponentAnswered: opponent.HasAnsweredQ}
+	if player.LastAnswer != nil {
+		state.SelectedOptionID = player.LastAnswer.SelectedOptionID
+	}
+	return state, nil
 }
 
 // ─── Rematch System ───────────────────────────────────────────────────────────
@@ -737,10 +700,6 @@ func (e *BattleEngine) AcceptRematch(ctx context.Context, battleID, accepterID u
 		}
 		return nil, err
 	}
-	if record.PlayerOneID == BotUserID || record.PlayerTwoID == BotUserID {
-		go e.RunBotPlayer(*newBattleID, BotUserID)
-	}
-
 	// Also send to individual users since they may not be in the new room yet
 	if e.sendToUser != nil {
 		e.sendToUser(record.PlayerOneID, "rematch_accepted", map[string]interface{}{

@@ -330,9 +330,12 @@ export interface BattleHistoryItemDto {
 }
 
 // 7. WebSocket Frames
-export type WSClientAction = 'join_battle' | 'player_ready' | 'submit_answer';
+export type WSClientAction = 'join_battle' | 'player_ready' | 'submit_answer' | 'sync_battle';
 export type WSServerEvent =
   | 'joined_battle'
+  | 'battle_state'
+  | 'answer_acknowledged'
+  | 'answer_rejected'
   | 'battle_starting'
   | 'battle_started'
   | 'question_received'
@@ -381,6 +384,7 @@ export interface WSBattleStartingPayload {
 
 export interface WSQuestionPayload {
   event_type?: string;
+  battle_id?: string;
   id: string;
   question_id?: string;
   questionId?: string;
@@ -406,6 +410,7 @@ export interface WSOpponentProgressPayload {
   event_type?: string;
   battle_id: string;
   opponent_answered: boolean;
+  question_id?: string;
   opponent_id: string;
   answered?: boolean;
   opponentId?: string;
@@ -424,6 +429,7 @@ export interface PlayerRoundResult {
 
 export interface WSQuestionResultPayload {
   event_type?: string;
+  battle_id?: string;
   sequence_number: number;
   question_id: string;
   correct_option_id: string;
@@ -438,6 +444,15 @@ export interface WSQuestionResultPayload {
   userScore?: number;
   opponentScore?: number;
   opponentWasCorrect?: boolean;
+}
+
+export interface WSPlayerBattleState {
+  battle_id: string;
+  question?: WSQuestionPayload;
+  selected_option_id?: string;
+  opponent_answered: boolean;
+  result?: WSQuestionResultPayload;
+  completed?: WSBattleCompletedPayload;
 }
 
 export interface WSBattleCompletedPayload {

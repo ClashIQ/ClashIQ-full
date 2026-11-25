@@ -30,7 +30,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	chiMiddleware "github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
-	"github.com/google/uuid"
 )
 
 func main() {
@@ -119,11 +118,6 @@ func main() {
 
 		queueMgr := matchmaking.NewRedisQueueManager(redisClient)
 		matcherEngine := matchmaking.NewMatcherEngine(queueMgr, matchCreator)
-
-		// Register bot callback: when a player is matched with the bot, start bot auto-play
-		matcherEngine.SetBotMatchCallback(func(battleID, botUserID uuid.UUID) {
-			battleEngine.RunBotPlayer(battleID, botUserID)
-		})
 
 		matcherEngine.Start(context.Background())
 

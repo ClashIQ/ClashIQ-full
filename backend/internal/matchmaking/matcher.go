@@ -15,17 +15,12 @@ const liveWait = 10 * time.Second
 
 var BotUserID = battle.BotUserID
 
-// BotMatchCallback is called after a bot battle is created so the engine can
-// start the bot's auto-answer goroutine.
-type BotMatchCallback func(battleID, botUserID uuid.UUID)
-
 // MatchCreatorFunc creates a new authoritative battle and returns its ID.
 type MatchCreatorFunc func(ctx context.Context, examID uuid.UUID, mode string, p1, p2 uuid.UUID) (*uuid.UUID, error)
 
 type MatcherEngine struct {
 	queueMgr        *RedisQueueManager
 	createMatch     MatchCreatorFunc
-	onBotMatch      BotMatchCallback
 	queueMu         sync.Mutex
 	activeQueues    map[string]uint64
 	queueGeneration uint64
@@ -39,11 +34,6 @@ func NewMatcherEngine(queueMgr *RedisQueueManager, createMatch MatchCreatorFunc)
 		activeQueues: make(map[string]uint64),
 		stopCh:       make(chan struct{}),
 	}
-}
-
-// SetBotMatchCallback registers a callback invoked when a player is matched with the bot.
-func (m *MatcherEngine) SetBotMatchCallback(cb BotMatchCallback) {
-	m.onBotMatch = cb
 }
 
 func (m *MatcherEngine) RegisterQueue(queueKey string) {
@@ -161,9 +151,6 @@ func (m *MatcherEngine) makeMatch(ctx context.Context, queue string, player Queu
 	if err := m.queueMgr.publishMatch(ctx, *battleID, player.UserID, opponentID, members); err != nil {
 		log.Printf("Could not publish match %s: %v", *battleID, err)
 		return
-	}
-	if peer == nil && m.onBotMatch != nil {
-		go m.onBotMatch(*battleID, BotUserID)
 	}
 }
 

@@ -79,9 +79,8 @@ func (h *Handler) ServeWS(w http.ResponseWriter, r *http.Request) {
 
 	h.hub.register <- client
 
-	// Start pump routines
 	go client.writePump()
-	go client.readPump(h)
+	client.readPump(h)
 }
 
 func (c *Client) readPump(h *Handler) {
@@ -125,15 +124,28 @@ func (c *Client) readPump(h *Handler) {
 				c.sendAck("player_ready_ack", msg.BattleID)
 			}
 
+		case "sync_battle":
+			state, err := h.battleEngine.StateForPlayer(msg.BattleID, c.userID)
+			if err != nil {
+				c.sendAck("battle_unavailable", msg.BattleID)
+			} else {
+				c.sendEvent("battle_state", msg.BattleID, state)
+			}
+
 		case "submit_answer":
 			var sub battle.AnswerSubmission
-			if err := json.Unmarshal(msg.Payload, &sub); err == nil {
+			err := json.Unmarshal(msg.Payload, &sub)
+			if err == nil {
 				if sub.ClientTimestamp.IsZero() {
 					sub.ClientTimestamp = time.Now()
 				}
-				_ = h.battleEngine.SubmitAnswer(ctx, msg.BattleID, c.userID, sub)
-				c.sendAck("answer_acknowledged", msg.BattleID)
+				err = h.battleEngine.SubmitAnswer(ctx, msg.BattleID, c.userID, sub)
 			}
+			event := "answer_acknowledged"
+			if err != nil {
+				event = "answer_rejected"
+			}
+			c.sendEvent(event, msg.BattleID, map[string]uuid.UUID{"question_id": sub.QuestionID})
 
 		case "heartbeat":
 			c.sendAck("heartbeat_ack", msg.BattleID)
@@ -189,12 +201,16 @@ func (c *Client) writePump() {
 }
 
 func (c *Client) sendAck(eventType string, battleID uuid.UUID) {
-	ack := map[string]interface{}{
-		"event_type": eventType,
-		"battle_id":  battleID,
-		"timestamp":  time.Now().UTC().Format(time.RFC3339),
+	c.sendEvent(eventType, battleID, nil)
+}
+
+func (c *Client) sendEvent(eventType string, battleID uuid.UUID, payload any) {
+	data, err := json.Marshal(EventEnvelope{
+		EventType: eventType, BattleID: battleID, Timestamp: time.Now().UTC().Format(wireTime), Payload: payload,
+	})
+	if err != nil {
+		return
 	}
-	data, _ := json.Marshal(ack)
 	select {
 	case c.send <- data:
 	default:
